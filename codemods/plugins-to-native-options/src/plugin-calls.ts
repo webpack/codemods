@@ -98,6 +98,17 @@ export function pluginReferenceRule(
   };
 }
 
+// `new Plugin(...)`, for a reference that may sit in parentheses.
+export function newPluginRule(reference: Rule<Js>): Rule<Js> {
+  return {
+    kind: "new_expression",
+    has: {
+      field: "constructor",
+      any: [reference, { kind: "parenthesized_expression", has: reference }],
+    },
+  };
+}
+
 // The options passed to a plugin, by name. Null when they can't all be read:
 // not an object literal, or holding spreads, shorthands, methods, computed keys.
 export function readOptions(args: SgNode<Js> | null): Map<string, SgNode<Js>> | null {
@@ -156,13 +167,13 @@ export function definesProperty(object: SgNode<Js>, name: string): boolean {
 
 // Source text of a node moved to a line with another indentation.
 export function reindent(editor: ConfigEditor, node: SgNode<Js>, indent: string): string {
-  const original = lineIndent(editor.source, node.range().start.index);
-  return node
-    .text()
+  return reindentText(node.text(), lineIndent(editor.source, node.range().start.index), indent);
+}
+
+export function reindentText(text: string, from: string, to: string): string {
+  return text
     .split("\n")
-    .map((line, index) =>
-      index > 0 && line.startsWith(original) ? indent + line.slice(original.length) : line,
-    )
+    .map((line, index) => (index > 0 && line.startsWith(from) ? to + line.slice(from.length) : line))
     .join("\n");
 }
 

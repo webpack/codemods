@@ -3,6 +3,7 @@ import type { Rule, SgNode, SgRoot } from "@codemod.com/jssg-types/main";
 import { parse } from "codemod:ast-grep";
 import { ConfigEditor, type ModuleBinding } from "@webpack/codemod-utils";
 
+import { copyMigration } from "./copy";
 import { nodeExternalsMigration } from "./node-externals";
 import { tsconfigPathsMigration } from "./tsconfig-paths";
 import { recordUsage } from "./usage-state";
@@ -45,7 +46,11 @@ export default async function transform(root: SgRoot<Js>): Promise<string | null
   const editor = new ConfigEditor(root.root());
   // Each migration stands alone: one that finds nothing it can safely replace
   // doesn't hold back the others.
-  const migrations = [nodeExternalsMigration(editor), tsconfigPathsMigration(editor)];
+  const migrations = [
+    nodeExternalsMigration(editor),
+    tsconfigPathsMigration(editor),
+    copyMigration(editor),
+  ];
   const applied = migrations.filter((migration) => migration.run());
 
   editor.finalizeRemovals();

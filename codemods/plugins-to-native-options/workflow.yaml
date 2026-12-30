@@ -15,7 +15,7 @@ nodes:
       - name: Migrate HTML plugins and loaders to native HTML
         codemod:
           source: "@webpack/html-plugins-to-native-html"
-      - name: Replace webpack-node-externals and tsconfig-paths-webpack-plugin with built-in options
+      - name: Replace webpack-node-externals, tsconfig-paths-webpack-plugin, and copy-webpack-plugin with built-in options
         js-ast-grep:
           js_file: src/workflow.ts
           base_path: .
