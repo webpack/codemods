@@ -30,6 +30,8 @@ export default async function transform(root: SgRoot<Js>): Promise<string | null
     dependencies[definition.packageName] = migration.dependencies;
   }
 
+  editor.finalizeRemovals();
+
   const result = migrated.length ? editor.commit() : null;
   const filename = root.filename();
   const language = filename.endsWith(".jsx") || filename.endsWith(".tsx") ? "tsx" : "typescript";
