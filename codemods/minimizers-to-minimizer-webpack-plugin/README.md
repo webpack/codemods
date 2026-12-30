@@ -100,4 +100,4 @@ Run your package manager's install command afterwards.
 
 Webpack 5.114 minifies JavaScript with its own minifier by default, but a configuration that lists this plugin keeps using the plugin. To switch, remove the plugin and move its options to `optimization.minimizeOptions.javascript`.
 
-For CSS, run [`css-plugins-to-native-css`](../css-plugins-to-native-css) **before** this codemod. It moves cssnano setups to webpack's own CSS minifier where the options allow it, and this one then migrates what is left.
+For CSS, run [`css-plugins-to-native-css`](../css-plugins-to-native-css) **before** this codemod. It moves cssnano setups to webpack's own CSS minifier where the options allow it, and the rest to `minimizer-webpack-plugin`.

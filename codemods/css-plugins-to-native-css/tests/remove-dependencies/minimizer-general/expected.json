@@ -1,0 +1,9 @@
+{
+  "name": "app",
+  "devDependencies": {
+    "minimizer-webpack-plugin": "^5.16.3",
+    "cssnano": "^7.0.4",
+    "postcss": "^8.4.40",
+    "webpack": "^5.114.0"
+  }
+}

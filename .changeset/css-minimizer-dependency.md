@@ -2,4 +2,4 @@
 "@webpack/css-plugins-to-native-css": minor
 ---
 
-Remove `css-minimizer-webpack-plugin` from `package.json` once every use of it has been migrated to webpack's native CSS minifier. It stays when a file, a script or another field still names it.
+Move `css-minimizer-webpack-plugin` configurations without a native equivalent, such as Lightning CSS, to `minimizer-webpack-plugin` instead of leaving them untouched. Update `package.json` accordingly: the old plugin is removed, or replaced with the packages the configuration needs, unless something still names it.

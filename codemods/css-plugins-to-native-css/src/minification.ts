@@ -14,7 +14,7 @@ import {
 
 import { cssnanoOptions, literalProperties, type NativeCssOptions } from "./minimizer-options";
 
-export const MINIMIZER_MODULE = "css-minimizer-webpack-plugin";
+const MINIMIZER_MODULE = "css-minimizer-webpack-plugin";
 const OTHER_ASSETS = ["javascript", "html", "json", "xml"];
 
 function expressionOf(node: SgNode<Js>): SgNode<Js> {

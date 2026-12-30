@@ -1,58 +1,42 @@
 import type Js from "@codemod.com/jssg-types/langs/javascript";
 import type { Rule, SgNode } from "@codemod.com/jssg-types/main";
-import type {} from "@codemod.com/jssg-types/workflow";
+import { ConfigEditor } from "@webpack/codemod-utils";
+import { CSS_MINIMIZER, type MinimizerUsage, migrateMinimizer } from "@webpack/minimizer-utils";
 import { parse } from "codemod:ast-grep";
-import { acquireLock, getState, setState } from "codemod:workflow";
 
-import { MINIMIZER_MODULE } from "./minification";
-
-// Whether each file that used the plugin still does. This stays in the codemod:
-// codemod 2.2 loses the state when a shared package reads and writes it.
-const STATE_KEY = "webpack-native-css:minimizer";
-
-// One spelling for the paths the JavaScript and JSON steps report.
-function normalize(filename: string): string {
-  let path = filename.replaceAll("\\", "/");
-  // Windows long-path prefix
-  if (path.startsWith("//?/")) path = path.slice(4);
-  while (path.startsWith("./")) path = path.slice(2);
-  return path;
-}
+const { packageName } = CSS_MINIMIZER;
 
 // Any string naming the package counts, and so does code that doesn't parse.
 function mentionsMinimizer(rootNode: SgNode<Js>): boolean {
   const kinds = ["string_fragment", "ERROR"].map((kind) => ({ kind }) as Rule<Js>);
   return rootNode
     .findAll({ rule: { any: kinds } })
-    .some((node) => node.text().includes(MINIMIZER_MODULE));
+    .some((node) => node.text().includes(packageName));
 }
 
-// `result` is the migrated source, or null when the file didn't change.
-export function recordMinimizerUsage(
+// Move the uses webpack's own minifier couldn't take over to
+// `minimizer-webpack-plugin`, which has the same engines and options. `native`
+// is the source after the native migration, or null when it changed nothing.
+export function migrateRemainingMinimizers(
   filename: string,
-  rootNode: SgNode<Js>,
-  result: string | null,
-): void {
-  if (!mentionsMinimizer(rootNode)) return;
+  original: SgNode<Js>,
+  native: string | null,
+): { result: string | null; usage: MinimizerUsage | null } {
+  if (!mentionsMinimizer(original)) return { result: native, usage: null };
   const language = filename.endsWith(".jsx") || filename.endsWith(".tsx") ? "tsx" : "typescript";
-  const isStillUsed = result === null || mentionsMinimizer(parse<Js>(language, result).root());
-  const release = acquireLock(STATE_KEY);
-  try {
-    const files = getState<Record<string, boolean>>(STATE_KEY) ?? {};
-    files[normalize(filename)] = isStillUsed;
-    setState(STATE_KEY, files);
-  } finally {
-    release();
-  }
-}
+  const read = (source: string): SgNode<Js> => parse<Js>(language, source).root();
 
-// Whether the migration removed every use in the files under the manifest's
-// folder. Without any use to begin with, the package may be there for others.
-export function isMinimizerReplaced(manifestFilename: string): boolean {
-  const manifest = normalize(manifestFilename);
-  const folder = manifest.slice(0, manifest.lastIndexOf("/") + 1);
-  const files = Object.entries(getState<Record<string, boolean>>(STATE_KEY) ?? {}).filter(
-    ([filename]) => filename.startsWith(folder),
-  );
-  return files.length > 0 && files.every(([, isStillUsed]) => !isStillUsed);
+  const editor = new ConfigEditor(native === null ? original : read(native));
+  const migration = migrateMinimizer(editor, CSS_MINIMIZER);
+  const result = migration ? editor.commit() : native;
+  const isStillNamed = result === null || mentionsMinimizer(read(result));
+  return {
+    result,
+    usage: {
+      migrated: migration || !isStillNamed ? [packageName] : [],
+      mentioned: isStillNamed ? [packageName] : [],
+      loadsMinimizer: !!migration,
+      dependencies: migration ? { [packageName]: migration.dependencies } : {},
+    },
+  };
 }
