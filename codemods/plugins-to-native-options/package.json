@@ -5,7 +5,9 @@
   "description": "Replace the plugins and loaders that webpack now covers natively (CSS, HTML, webpack-node-externals, tsconfig-paths-webpack-plugin, copy-webpack-plugin) with built-in options.",
   "type": "module",
   "scripts": {
-    "test": "npx codemod@1.18.7 jssg test -l typescript ./src/workflow.ts"
+    "test": "npm run test:workflow && npm run test:package-json",
+    "test:workflow": "npx codemod@1.18.7 jssg test -l typescript ./src/workflow.ts",
+    "test:package-json": "npx codemod@1.18.7 jssg test -l json ./src/package-json.ts ./tests/package-json"
   },
   "repository": {
     "type": "git",

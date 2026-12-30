@@ -10,7 +10,7 @@ Replaces the plugins and loaders that webpack now covers with its built-in optio
 | `tsconfig-paths-webpack-plugin`                                                            | `resolve.tsconfig`             | This codemod |
 | `copy-webpack-plugin`                                                                      | `output.copy`                  | This codemod |
 
-> Requires **webpack >= 5.112.0**, because of the native HTML migration.
+> Requires **webpack >= 5.112.0**, because of the native HTML migration. The codemod updates webpack 5 in `package.json` for you.
 
 ## Usage
 
@@ -66,6 +66,7 @@ This section covers the three plugins this codemod migrates itself.
 
 - Replaces the plugin call and keeps any other `externals` entry or resolver plugin.
 - Removes the `require`/`import` once it is unused.
+- Updates `webpack` to 5.114.5 in `dependencies` and `devDependencies`, keeping the `^`, `~` or exact form. Run your package manager's install command afterwards. Webpack 4 and other forms, such as `>=5`, `latest`, `workspace:` or `catalog:`, are left for you to update.
 - Removes a replaced package from `dependencies` and `devDependencies` when no string in the source files under that `package.json`, and no other field in it, names the package any more.
 
 Each migration is independent: when one plugin in a configuration can't be migrated, the others still are.
