@@ -4,11 +4,6 @@ import { acquireLock, getState, setState } from "codemod:workflow";
 const SOURCES_KEY = "webpack-native-html:sources";
 const TEMPLATES_KEY = "webpack-native-html:templates";
 
-export interface TemplateScript {
-  src: string;
-  chunkName?: string;
-}
-
 // Use one spelling for filenames from the JS, HTML and JSON parsers, including
 // Windows filenames. Resolving these paths never opens or writes a file.
 export function normalizeFilename(filename: string): string {
@@ -80,7 +75,6 @@ export function queueTemplate(
   configFilename: string,
   template: string,
   entry: string,
-  chunkName: string,
 ): string | null {
   if (!template.startsWith(".") || !entry.startsWith(".")) {
     return null;
@@ -102,16 +96,14 @@ export function queueTemplate(
   const release = acquireLock(TEMPLATES_KEY);
 
   try {
-    const templates = getState<Record<string, TemplateScript[]>>(TEMPLATES_KEY) ?? {};
+    const templates = getState<Record<string, string[]>>(TEMPLATES_KEY) ?? {};
     const scripts = templates[templateFilename] ?? [];
 
-    if (!scripts.some((item) => item.src === script && item.chunkName === chunkName)) {
-      scripts.push({ src: script, chunkName });
+    if (!scripts.includes(script)) {
+      scripts.push(script);
     }
 
-    templates[templateFilename] = scripts.sort(
-      (a, b) => a.src.localeCompare(b.src) || (a.chunkName ?? "").localeCompare(b.chunkName ?? ""),
-    );
+    templates[templateFilename] = scripts.sort((a, b) => a.localeCompare(b));
     setState(TEMPLATES_KEY, templates);
   } finally {
     release();
@@ -120,8 +112,8 @@ export function queueTemplate(
   return script;
 }
 
-export function scriptsForTemplate(filename: string): TemplateScript[] {
+export function scriptsForTemplate(filename: string): string[] {
   return (
-    getState<Record<string, TemplateScript[]>>(TEMPLATES_KEY)?.[normalizeFilename(filename)] ?? []
+    getState<Record<string, string[]>>(TEMPLATES_KEY)?.[normalizeFilename(filename)] ?? []
   );
 }

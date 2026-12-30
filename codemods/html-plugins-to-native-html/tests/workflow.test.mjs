@@ -35,9 +35,11 @@ test("workflow applies HTML and dependency edits through the runner, without fs 
 
     runWorkflow(target);
     const html = readFileSync(path.join(target, "src/index.html"), "utf8");
-    assert.match(html, /<!-- webpackChunkName: "main" -->/);
+    // The HTML entry already owns the previous entry's name: webpack >= 5.113
+    // rejects a script asking for it too.
+    assert.doesNotMatch(html, /webpackChunkName/);
     const namedHtml = readFileSync(path.join(target, "packages/named/index.html"), "utf8");
-    assert.match(namedHtml, /<!-- webpackChunkName: "app" -->/);
+    assert.doesNotMatch(namedHtml, /webpackChunkName/);
     assert.equal(namedHtml.match(/<script/g)?.length, 1);
     assert.equal(html.match(/<script defer src="\.\/index.js"><\/script>/g)?.length, 1);
     const config = readFileSync(path.join(target, "webpack.config.cjs"), "utf8");
