@@ -1,8 +1,10 @@
 import type {} from "@codemod.com/jssg-types/workflow";
+import { type MinimizerUsage, mergeUsages } from "@webpack/minimizer-utils";
 import { acquireLock, getState, setState } from "codemod:workflow";
 
 const SOURCES_KEY = "webpack-native-html:sources";
 const TEMPLATES_KEY = "webpack-native-html:templates";
+const MINIMIZERS_KEY = "webpack-native-html:minimizers";
 
 // Use one spelling for filenames from the JS, HTML and JSON parsers, including
 // Windows filenames. Resolving these paths never opens or writes a file.
@@ -69,6 +71,31 @@ export function remainingPackages(manifestFilename: string): Set<string> | null 
   }
 
   return remaining;
+}
+
+export function recordMinimizerUsage(filename: string, usage: MinimizerUsage): void {
+  const release = acquireLock(MINIMIZERS_KEY);
+
+  try {
+    const files = getState<Record<string, MinimizerUsage>>(MINIMIZERS_KEY) ?? {};
+
+    files[normalizeFilename(filename)] = usage;
+    setState(MINIMIZERS_KEY, files);
+  } finally {
+    release();
+  }
+}
+
+// What happened to the HTML minimizer plugin in the manifest's directory.
+export function minimizerUsageUnder(manifestFilename: string): MinimizerUsage {
+  const directory = directoryOf(manifestFilename);
+  const files = Object.entries(getState<Record<string, MinimizerUsage>>(MINIMIZERS_KEY) ?? {});
+
+  return mergeUsages(
+    files
+      .filter(([filename]) => directory === "." || filename.startsWith(`${directory}/`))
+      .map(([, usage]) => usage),
+  );
 }
 
 export function queueTemplate(
