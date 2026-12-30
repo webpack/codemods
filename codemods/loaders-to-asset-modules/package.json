@@ -1,0 +1,27 @@
+{
+  "name": "@webpack/loaders-to-asset-modules",
+  "private": true,
+  "version": "0.0.0",
+  "description": "Replace file-loader, url-loader and raw-loader with webpack's built-in asset modules.",
+  "type": "module",
+  "scripts": {
+    "test": "npm run test:workflow && npm run test:package-json",
+    "test:workflow": "npx codemod@1.18.7 jssg test -l typescript ./src/workflow.ts",
+    "test:package-json": "npx codemod@1.18.7 jssg test -l json ./tests/package-json.ts ./tests/package-json"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/webpack/codemods.git",
+    "directory": "codemods/loaders-to-asset-modules",
+    "bugs": "https://github.com/webpack/codemods/issues"
+  },
+  "author": "Sebastian Beltran <bjohansebas@gmail.com>",
+  "license": "MIT",
+  "homepage": "https://github.com/webpack/codemods/blob/main/codemods/loaders-to-asset-modules/README.md",
+  "dependencies": {
+    "@webpack/codemod-utils": "*"
+  },
+  "devDependencies": {
+    "@codemod.com/jssg-types": "^1.6.2"
+  }
+}
