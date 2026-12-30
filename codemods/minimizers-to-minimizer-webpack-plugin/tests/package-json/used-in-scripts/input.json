@@ -1,0 +1,10 @@
+{
+  "name": "app",
+  "scripts": {
+    "check": "npm ls terser-webpack-plugin"
+  },
+  "devDependencies": {
+    "terser-webpack-plugin": "^5.3.10",
+    "webpack": "^5.114.0"
+  }
+}
