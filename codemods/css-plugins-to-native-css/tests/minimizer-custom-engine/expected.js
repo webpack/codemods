@@ -1,3 +1,3 @@
-const CssMinimizerPlugin = require("css-minimizer-webpack-plugin");
+const MinimizerPlugin = require("minimizer-webpack-plugin");
 
-module.exports = { optimization: { minimizer: ["...", new CssMinimizerPlugin({ minify: CssMinimizerPlugin.lightningCssMinify, minimizerOptions: { targets: { chrome: 80 } } })] } };
+module.exports = { optimization: { minimizer: ["...", new MinimizerPlugin({ test: /\.css(\?.*)?$/i, minify: MinimizerPlugin.lightningCssMinify, minimizerOptions: { targets: { chrome: 80 } } })] } };

@@ -1,0 +1,7 @@
+{
+  "name": "app",
+  "devDependencies": {
+    "minimizer-webpack-plugin": "^5.10.0",
+    "webpack": "^5.114.0"
+  }
+}

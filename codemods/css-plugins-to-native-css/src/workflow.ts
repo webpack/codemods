@@ -19,8 +19,10 @@ import {
   unquote,
   unwrapFilterCall,
 } from "@webpack/codemod-utils";
+import { CSS_MINIMIZER, migrateRemainingMinimizers } from "@webpack/minimizer-utils";
 
 import { migrateMinimizers } from "./minification";
+import { recordFile } from "./usage-state";
 
 const PLUGIN_MODULE = "mini-css-extract-plugin";
 const REMOVABLE_LOADERS = new Set(["style-loader", "css-loader"]);
@@ -921,7 +923,16 @@ class CssMigration {
 }
 
 async function transform(root: SgRoot<Js>): Promise<string | null> {
-  return new CssMigration(root).run();
+  const filename = root.filename();
+  const native = new CssMigration(root).run();
+  const { result, usage } = migrateRemainingMinimizers(
+    CSS_MINIMIZER,
+    filename,
+    root.root(),
+    native,
+  );
+  if (usage) recordFile(filename, usage);
+  return result;
 }
 
 export default transform;

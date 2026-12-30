@@ -2,8 +2,9 @@ import type Js from "@codemod.com/jssg-types/langs/javascript";
 import type Json from "@codemod.com/jssg-types/langs/json";
 import type { SgNode, SgRoot } from "@codemod.com/jssg-types/main";
 import { ConfigEditor, findPair, keyName, namedChildren, pairsOf } from "@webpack/codemod-utils";
+import { type MinimizerUsage, replaceMinimizerPackages } from "@webpack/minimizer-utils";
 
-import { remainingPackages } from "./migration-state";
+import { minimizerUsageUnder, remainingPackages } from "./migration-state";
 import { HTML_PACKAGES, manifestPackageReferences } from "./package-references";
 
 const REMOVED_PACKAGES = new Set(HTML_PACKAGES);
@@ -12,6 +13,7 @@ const DEPENDENCY_KEYS = ["dependencies", "devDependencies"];
 export function removeUnusedDependencies(
   root: SgRoot<Json>,
   remaining: Set<string> | null,
+  minimizers: MinimizerUsage,
 ): string | null {
   // JSON shares the object/pair/string node kinds the editor operates on.
   const rootNode = root.root() as unknown as SgNode<Js>;
@@ -59,6 +61,7 @@ export function removeUnusedDependencies(
     }
   }
 
+  replaceMinimizerPackages(editor, manifest, minimizers);
   editor.finalizeRemovals();
 
   if (!editor.hasEdits) {
@@ -69,5 +72,11 @@ export function removeUnusedDependencies(
 }
 
 export default async function transform(root: SgRoot<Json>): Promise<string | null> {
-  return removeUnusedDependencies(root, remainingPackages(root.filename()));
+  const filename = root.filename();
+
+  return removeUnusedDependencies(
+    root,
+    remainingPackages(filename),
+    minimizerUsageUnder(filename),
+  );
 }

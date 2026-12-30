@@ -1,3 +1,3 @@
-const CssMinimizerPlugin = require("css-minimizer-webpack-plugin");
+const MinimizerPlugin = require("minimizer-webpack-plugin");
 
-module.exports = { optimization: { minimizer: ["...", new CssMinimizerPlugin({ include: /vendor/, minimizerOptions: { preset: "default" } })] } };
+module.exports = { optimization: { minimizer: ["...", new MinimizerPlugin({ test: /\.css(\?.*)?$/i, minify: MinimizerPlugin.cssnanoMinify, include: /vendor/, minimizerOptions: { preset: "default" } })] } };

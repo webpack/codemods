@@ -1,3 +1,3 @@
-const CssMinimizerPlugin = require("css-minimizer-webpack-plugin");
+const MinimizerPlugin = require("minimizer-webpack-plugin");
 
-module.exports = { optimization: { minimizer: ["...", isProduction && new CssMinimizerPlugin()].filter(Boolean) } };
+module.exports = { optimization: { minimizer: ["...", isProduction && new MinimizerPlugin({ test: /\.css(\?.*)?$/i, minify: MinimizerPlugin.cssnanoMinify })].filter(Boolean) } };

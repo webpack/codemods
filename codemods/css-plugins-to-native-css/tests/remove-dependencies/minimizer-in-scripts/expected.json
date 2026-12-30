@@ -1,0 +1,8 @@
+{
+  "name": "app",
+  "scripts": { "check": "npm ls css-minimizer-webpack-plugin" },
+  "devDependencies": {
+    "css-minimizer-webpack-plugin": "^8.0.0",
+    "webpack": "^5.114.0"
+  }
+}
