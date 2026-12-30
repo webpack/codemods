@@ -1,0 +1,27 @@
+{
+  "name": "@webpack/minimizer-utils",
+  "private": true,
+  "version": "0.0.0",
+  "description": "Shared migration of minimizer plugins to minimizer-webpack-plugin.",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./src/index.ts"
+    }
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/webpack/codemods.git",
+    "directory": "packages/minimizer-utils",
+    "bugs": "https://github.com/webpack/codemods/issues"
+  },
+  "author": "Sebastian Beltran <bjohansebas@gmail.com>",
+  "license": "MIT",
+  "dependencies": {
+    "@webpack/codemod-utils": "*"
+  },
+  "devDependencies": {
+    "@codemod.com/jssg-types": "^1.6.2"
+  }
+}
