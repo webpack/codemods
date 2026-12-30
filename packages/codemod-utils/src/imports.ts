@@ -31,12 +31,21 @@ function bindingStatementOf(identifier: SgNode<Js>): SgNode<Js> | null {
 }
 
 // Top-level `require`/`import` bindings of the given module, resolved by
-// @jssg/utils (ESM, CJS, aliases, namespace, dynamic import).
-export function collectModuleBindings(rootNode: SgNode<Js>, moduleName: string): ModuleBinding[] {
+// @jssg/utils (ESM, CJS, aliases, namespace, dynamic import): those of its
+// default export, or of the export named `exportName`.
+export function collectModuleBindings(
+  rootNode: SgNode<Js>,
+  moduleName: string,
+  exportName?: string,
+): ModuleBinding[] {
   const bindings: ModuleBinding[] = [];
   const seen = new Set<string>();
   const program = rootNode as SgNode<Js, "program">;
-  for (const resolved of getAllImports(program, { type: "default", from: moduleName })) {
+  const imports =
+    exportName === undefined
+      ? getAllImports(program, { type: "default", from: moduleName })
+      : getAllImports(program, { type: "named", name: exportName, from: moduleName });
+  for (const resolved of imports) {
     const statement = bindingStatementOf(resolved.node);
     if (!statement || seen.has(resolved.alias)) continue;
     seen.add(resolved.alias);
