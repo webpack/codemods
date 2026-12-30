@@ -1,5 +1,11 @@
 # @webpack/html-plugins-to-native-html
 
+## 1.0.1
+
+### Patch Changes
+
+- 00a7425: Stop adding a `webpackChunkName` comment to the script of a migrated template. It repeated the name of the HTML entry, which fails with `ERR_WEBPACK_TAG_CHUNK_NAME_CONFLICT` since webpack 5.113.
+
 ## 1.0.0
 
 ### Major Changes
