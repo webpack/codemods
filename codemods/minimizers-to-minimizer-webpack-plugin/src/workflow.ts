@@ -34,6 +34,11 @@ export default async function transform(root: SgRoot<Js>): Promise<string | null
   const filename = root.filename();
   const language = filename.endsWith(".jsx") || filename.endsWith(".tsx") ? "tsx" : "typescript";
   const rootNode = result === null ? editor.rootNode : parse<Js>(language, result).root();
-  recordFile(filename, { migrated, mentioned: findMentions(rootNode), dependencies });
+  recordFile(filename, {
+    migrated,
+    mentioned: findMentions(rootNode),
+    loadsMinimizer: migrated.length > 0,
+    dependencies,
+  });
   return result;
 }

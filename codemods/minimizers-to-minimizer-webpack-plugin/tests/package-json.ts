@@ -16,6 +16,7 @@ export default async function transform(root: SgRoot<Json>): Promise<string | nu
   return updateManifest(root, {
     migrated: filename.includes("not-migrated") ? [] : packages,
     mentioned: filename.includes("still-used") ? packages : [],
+    loadsMinimizer: !filename.includes("not-migrated"),
     dependencies: filename.includes("lightning") ? {} : Object.fromEntries(defaults),
   });
 }
