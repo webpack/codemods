@@ -1,0 +1,7 @@
+{
+  "name": "app",
+  "devDependencies": {
+    "raw-loader": "^4.0.2",
+    "webpack": "^5.114.5"
+  }
+}

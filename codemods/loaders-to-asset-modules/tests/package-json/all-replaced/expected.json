@@ -1,0 +1,6 @@
+{
+  "name": "app",
+  "devDependencies": {
+    "webpack": "^5.114.5"
+  }
+}
