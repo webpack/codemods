@@ -7,11 +7,11 @@ import { MINIMIZERS, OLD_PACKAGES, TERSER_PACKAGE } from "../src/packages";
 // with its default minifier, except in the `lightning` cases.
 export default async function transform(root: SgRoot<Json>): Promise<string | null> {
   const filename = root.filename();
-  const isTerserOnly = !filename.includes("css-") && !filename.includes("html-");
+  const isTerserOnly = !["css-", "html-", "image-"].some((kind) => filename.includes(kind));
   const packages = isTerserOnly ? [TERSER_PACKAGE] : OLD_PACKAGES;
   const defaults = MINIMIZERS.map(({ packageName, minify, dependencies }) => [
     packageName,
-    dependencies[minify],
+    minify ? dependencies[minify] : {},
   ]);
   return updateManifest(root, {
     migrated: filename.includes("not-migrated") ? [] : packages,

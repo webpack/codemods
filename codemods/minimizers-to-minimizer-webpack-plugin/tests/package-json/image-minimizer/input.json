@@ -1,0 +1,8 @@
+{
+  "name": "app",
+  "devDependencies": {
+    "image-minimizer-webpack-plugin": "^5.0.0",
+    "svgo": "^4.0.0",
+    "webpack": "^5.114.0"
+  }
+}
