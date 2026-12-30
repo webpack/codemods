@@ -1,5 +1,3 @@
-import text from "!!raw-loader!./file.txt";
-
 const entry = { loader: "file-loader", options: {} };
 
 module.exports = {
