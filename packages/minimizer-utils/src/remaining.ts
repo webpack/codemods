@@ -31,6 +31,7 @@ export function migrateRemainingMinimizers(
 
   const editor = new ConfigEditor(native === null ? original : read(native));
   const migration = migrateMinimizer(editor, definition);
+  editor.finalizeRemovals();
   const result = migration ? editor.commit() : native;
   const isStillNamed = result === null || mentions(read(result), packageName);
   return {
