@@ -2,7 +2,7 @@
   "name": "@webpack/plugins-to-native-options",
   "private": true,
   "version": "0.0.0",
-  "description": "Replace the plugins and loaders that webpack now covers natively (CSS, HTML, webpack-node-externals, tsconfig-paths-webpack-plugin) with built-in options.",
+  "description": "Replace the plugins and loaders that webpack now covers natively (CSS, HTML, webpack-node-externals, tsconfig-paths-webpack-plugin, copy-webpack-plugin) with built-in options.",
   "type": "module",
   "scripts": {
     "test": "npx codemod@1.18.7 jssg test -l typescript ./src/workflow.ts"

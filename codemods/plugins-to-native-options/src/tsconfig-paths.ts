@@ -6,6 +6,7 @@ import {
   type Migration,
   definesProperty,
   hasSpread,
+  newPluginRule,
   pairRule,
   pluginReferenceRule,
   propertyIndent,
@@ -14,6 +15,7 @@ import {
   reindent,
   replacePluginCalls,
 } from "./plugin-calls";
+import { ABSOLUTE_FOLDER } from "./static-path";
 
 const PACKAGE_NAME = "tsconfig-paths-webpack-plugin";
 const EXPORT_NAMES = ["TsconfigPathsPlugin", "default"];
@@ -27,14 +29,6 @@ const IGNORED_OPTIONS = [
   "mainFields",
   "silent",
 ];
-
-const ABSOLUTE_FOLDER: Rule<Js> = {
-  any: [
-    { pattern: "__dirname" },
-    { pattern: "import.meta.dirname" },
-    { pattern: "process.cwd()" },
-  ],
-};
 
 // Expressions that certainly evaluate to an absolute path. Webpack resolves a
 // relative one from the importing file, the plugin from the cwd.
@@ -85,13 +79,7 @@ export function tsconfigPathsMigration(editor: ConfigEditor): Migration {
     ...collectModuleBindings(editor.rootNode, PACKAGE_NAME, "TsconfigPathsPlugin"),
   ];
   const reference = pluginReferenceRule(PACKAGE_NAME, bindings, EXPORT_NAMES);
-  const pluginCall: Rule<Js> = {
-    kind: "new_expression",
-    has: {
-      field: "constructor",
-      any: [reference, { kind: "parenthesized_expression", has: reference }],
-    },
-  };
+  const pluginCall = newPluginRule(reference);
 
   const migrate = (pair: SgNode<Js>): boolean => {
     const resolve = pair.parent();
