@@ -23,14 +23,22 @@ function isOnlyBinding({ statement }: ModuleBinding): boolean {
 }
 
 function languageOf(root: SgRoot<Js>): string {
-  return /\.[jt]sx$/.test(root.filename()) ? "tsx" : "typescript";
+  const filename = root.filename();
+  return filename.endsWith(".jsx") || filename.endsWith(".tsx") ? "tsx" : "typescript";
+}
+
+// Removing the first imports of a file leaves the blank line after them behind.
+function withoutLeadingBlankLines(source: string): string {
+  let start = 0;
+  while (source[start] === "\n" || source[start] === "\r") start += 1;
+  return source.slice(start);
 }
 
 // Any string holding the name counts, whatever loads it, and so does code that
 // doesn't parse: package.json only loses what is certainly unused.
 function mentionsPackage(rootNode: SgNode<Js>, name: string): boolean {
   const kinds = ["string_fragment", "ERROR"].map((kind) => ({ kind }) as Rule<Js>);
-  return !!rootNode.find({ rule: { any: kinds, regex: name } });
+  return rootNode.findAll({ rule: { any: kinds } }).some((node) => node.text().includes(name));
 }
 
 export default async function transform(root: SgRoot<Js>): Promise<string | null> {
@@ -47,8 +55,7 @@ export default async function transform(root: SgRoot<Js>): Promise<string | null
     }
   }
 
-  // Removing the first imports of the file leaves their blank line behind.
-  const result = editor.hasEdits ? editor.commit().replace(/^(?:\r?\n)+/, "") : null;
+  const result = editor.hasEdits ? withoutLeadingBlankLines(editor.commit()) : null;
   const migrated = result === null ? editor.rootNode : parse<Js>(languageOf(root), result).root();
   recordUsage(root.filename(), {
     migrated: applied.map(({ packageName }) => packageName),

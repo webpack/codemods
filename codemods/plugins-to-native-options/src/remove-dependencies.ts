@@ -14,10 +14,12 @@ export default async function transform(root: SgRoot<Json>): Promise<string | nu
   if (!manifest?.is("object")) return null;
 
   // Scripts and tool settings in the manifest can use the packages too.
-  const otherFields = pairsOf(manifest)
-    .filter((pair) => !DEPENDENCY_KEYS.includes(keyName(pair) ?? ""));
+  const otherStrings = pairsOf(manifest)
+    .filter((pair) => !DEPENDENCY_KEYS.includes(keyName(pair) ?? ""))
+    .flatMap((pair) => pair.findAll({ rule: { kind: "string" } }))
+    .map((node) => node.text());
   const removable = replacedPackages(root.filename()).filter(
-    (name) => !otherFields.some((field) => field.find({ rule: { kind: "string", regex: name } })),
+    (name) => !otherStrings.some((text) => text.includes(name)),
   );
 
   const editor = new ConfigEditor(rootNode);

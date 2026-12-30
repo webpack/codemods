@@ -1,6 +1,6 @@
 import type Js from "@codemod.com/jssg-types/langs/javascript";
 import type { Rule, SgNode } from "@codemod.com/jssg-types/main";
-import { type ConfigEditor, collectModuleBindings } from "@webpack/codemod-utils";
+import { type ConfigEditor, collectModuleBindings, staticString } from "@webpack/codemod-utils";
 
 import {
   type Migration,
@@ -40,8 +40,10 @@ const ABSOLUTE_FOLDER: Rule<Js> = {
 // relative one from the importing file, the plugin from the cwd.
 const ABSOLUTE_PATH: Rule<Js> = {
   any: [
-    { kind: "string", regex: String.raw`^["'](?:/|[A-Za-z]:(?:/|\\\\))` },
-    { kind: "template_string", regex: "^`\\$\\{(?:__dirname|import\\.meta\\.dirname|process\\.cwd\\(\\))\\}" },
+    {
+      kind: "template_string",
+      has: { kind: "template_substitution", nthChild: 1, has: ABSOLUTE_FOLDER },
+    },
     { kind: "binary_expression", pattern: "$FOLDER + $REST" },
     { pattern: "path.resolve($$$ARGS)" },
     { pattern: "require.resolve($$$ARGS)" },
@@ -51,6 +53,15 @@ const ABSOLUTE_PATH: Rule<Js> = {
   ],
 };
 
+function isAbsolutePath(node: SgNode<Js>): boolean {
+  const literal = staticString(node);
+  if (literal !== null) {
+    const windowsDrive = literal[1] === ":" && (literal[2] === "/" || literal[2] === "\\");
+    return literal.startsWith("/") || windowsDrive;
+  }
+  return node.matches({ rule: ABSOLUTE_PATH, constraints: { FOLDER: ABSOLUTE_FOLDER } });
+}
+
 // The value `resolve.tsconfig` takes for the plugin's options, or null when it
 // has no equivalent.
 function tsconfigValue(editor: ConfigEditor, call: SgNode<Js>, indent: string): string | null {
@@ -59,7 +70,7 @@ function tsconfigValue(editor: ConfigEditor, call: SgNode<Js>, indent: string): 
   let result = "true";
   for (const [name, value] of options) {
     if (name === "configFile") {
-      if (!value.matches({ rule: ABSOLUTE_PATH, constraints: { FOLDER: ABSOLUTE_FOLDER } })) return null;
+      if (!isAbsolutePath(value)) return null;
       result = reindent(editor, value, indent);
     } else if (!IGNORED_OPTIONS.includes(name)) {
       return null;

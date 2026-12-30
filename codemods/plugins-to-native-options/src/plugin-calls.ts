@@ -41,9 +41,24 @@ export function unwrapExpression(node: SgNode<Js>): SgNode<Js> {
   return current;
 }
 
-// A property with the given name, quoted or not.
+// The key of a property with the given name, quoted or not.
+function keyRule(name: string): Rule<Js> {
+  return {
+    any: [
+      { pattern: { context: `({ ${name}: 0 })`, selector: "property_identifier" } },
+      { pattern: { context: `({ "${name}": 0 })`, selector: "string" } },
+      { pattern: { context: `({ '${name}': 0 })`, selector: "string" } },
+    ],
+  };
+}
+
 export function pairRule(name: string): Rule<Js> {
-  return { kind: "pair", has: { field: "key", regex: `^["']?${name}["']?$` } };
+  return { kind: "pair", has: { field: "key", ...keyRule(name) } };
+}
+
+// ast-grep reads `$NAME` as a metavariable, which would match any identifier.
+function isPlainPattern(name: string): boolean {
+  return !name.startsWith("$") || (name[1] >= "a" && name[1] <= "z");
 }
 
 // What a plugin is called through: one of its bindings or an inline `require`,
@@ -57,7 +72,9 @@ export function pluginReferenceRule(
     any: [
       { pattern: `require("${packageName}")` },
       { pattern: `require('${packageName}')` },
-      ...bindings.map(({ name }) => ({ kind: "identifier" as const, regex: `^${escapeRegex(name)}$` })),
+      ...bindings
+        .filter(({ name }) => isPlainPattern(name))
+        .map(({ name }) => ({ pattern: name })),
     ],
   };
   return {
@@ -67,15 +84,18 @@ export function pluginReferenceRule(
         kind: "member_expression",
         all: [
           { has: { field: "object", ...module } },
-          { has: { field: "property", regex: `^(?:${exportNames.join("|")})$` } },
+          {
+            has: {
+              field: "property",
+              any: exportNames.map((name) => ({
+                pattern: { context: `module.${name}`, selector: "property_identifier" as const },
+              })),
+            },
+          },
         ],
       },
     ],
   };
-}
-
-function escapeRegex(text: string): string {
-  return text.replace(/[\\^$.*+?()[\]{}|]/g, "\\$&");
 }
 
 // The options passed to a plugin, by name. Null when they can't all be read:
@@ -126,8 +146,8 @@ export function definesProperty(object: SgNode<Js>, name: string): boolean {
       has: {
         any: [
           pairRule(name),
-          { kind: "shorthand_property_identifier", regex: `^${name}$` },
-          { kind: "method_definition", has: { field: "name", regex: `^${name}$` } },
+          { pattern: { context: `({ ${name} })`, selector: "shorthand_property_identifier" } },
+          { kind: "method_definition", has: { field: "name", ...keyRule(name) } },
         ],
       },
     },

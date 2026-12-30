@@ -10,11 +10,13 @@ interface FileUsage {
   mentioned: string[];
 }
 
+// One spelling for the paths the JavaScript and JSON steps report.
 function normalize(filename: string): string {
-  return filename
-    .replace(/^\\\\\?\\/, "")
-    .replaceAll("\\", "/")
-    .replace(/^(?:\.\/)+/, "");
+  let path = filename.replaceAll("\\", "/");
+  // Windows long-path prefix
+  if (path.startsWith("//?/")) path = path.slice(4);
+  while (path.startsWith("./")) path = path.slice(2);
+  return path;
 }
 
 export function recordUsage(filename: string, usage: FileUsage): void {
