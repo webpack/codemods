@@ -1,29 +1,16 @@
 import type Html from "@codemod.com/jssg-types/langs/html";
-import type { Edit, SgRoot } from "@codemod.com/jssg-types/main";
-import { normalizeFilename, scriptsForTemplate, type TemplateScript } from "./migration-state";
+import type { SgRoot } from "@codemod.com/jssg-types/main";
+import { normalizeFilename, scriptsForTemplate } from "./migration-state";
 
 function attributeValue(text: string): string {
   return text.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
 }
 
-function chunkComment(name: string): string {
-  // JSON escapes are understood by webpack's magic-comment parser. Escape
-  // HTML delimiters too so an entry name cannot terminate the comment.
-  const escaped = JSON.stringify(name)
-    .replace(/</g, "\\u003c")
-    .replace(/>/g, "\\u003e")
-    .replace(/-/g, "\\u002d");
-
-  return `<!-- webpackChunkName: ${escaped} -->`;
+export function templateScriptTag(src: string): string {
+  return `<script defer src="${attributeValue(src)}"></script>`;
 }
 
-export function templateScriptTag(script: TemplateScript): string {
-  return `${
-    script.chunkName ? `${chunkComment(script.chunkName)} ` : ""
-  }<script defer src="${attributeValue(script.src)}"></script>`;
-}
-
-export function addTemplateScripts(root: SgRoot<Html>, scripts: TemplateScript[]): string | null {
+export function addTemplateScripts(root: SgRoot<Html>, scripts: string[]): string | null {
   if (!scripts.length) {
     return null;
   }
@@ -31,24 +18,9 @@ export function addTemplateScripts(root: SgRoot<Html>, scripts: TemplateScript[]
   const node = root.root();
   const source = node.text();
   const eol = source.includes("\r\n") ? "\r\n" : "\n";
-  const edits: Edit[] = [];
-  const requested = new Map<string, TemplateScript>();
-  const names = new Map<string, Set<string | undefined>>();
-
-  for (const script of scripts) {
-    const key = normalizeFilename(attributeValue(script.src));
-    const chunkNames = names.get(key) ?? new Set();
-
-    chunkNames.add(script.chunkName);
-    names.set(key, chunkNames);
-    // Shared templates may be requested by configs with different entry names.
-    // Keep webpack's default naming when there is no unambiguous choice.
-    requested.set(key, {
-      src: script.src,
-      chunkName: chunkNames.size === 1 ? script.chunkName : undefined,
-    });
-  }
-
+  const requested = new Map(
+    scripts.map((src) => [normalizeFilename(attributeValue(src)), src] as const),
+  );
   const existing = new Set<string>();
 
   for (const script of node.findAll({ rule: { kind: "script_element" } })) {
@@ -76,34 +48,15 @@ export function addTemplateScripts(root: SgRoot<Html>, scripts: TemplateScript[]
       const content = value.is("quoted_attribute_value")
         ? value.children().find((child) => child.is("attribute_value"))
         : value;
-      const key = normalizeFilename(content?.text() ?? "");
 
-      existing.add(key);
-
-      const chunkName = requested.get(key)?.chunkName;
-      const previous = script.prev();
-
-      // A new comment would override existing webpackIgnore/Preload/etc.
-      if (!chunkName || (previous?.is("comment") && /\bwebpack\w+\s*:/.test(previous.text()))) {
-        continue;
-      }
-
-      const position = script.range().start.index;
-      const indent = source.slice(source.lastIndexOf("\n", position - 1) + 1, position);
-      const separator = /^[ \t]*$/.test(indent) ? `${eol}${indent}` : " ";
-
-      edits.push({
-        startPos: position,
-        endPos: position,
-        insertedText: `${chunkComment(chunkName)}${separator}`,
-      });
+      existing.add(normalizeFilename(content?.text() ?? ""));
     }
   }
 
-  const missing = [...requested].filter(([key]) => !existing.has(key)).map(([, script]) => script);
+  const missing = [...requested].filter(([key]) => !existing.has(key)).map(([, src]) => src);
 
   if (!missing.length) {
-    return edits.length ? node.commitEdits(edits) : null;
+    return null;
   }
 
   const tags = missing.map(templateScriptTag);
@@ -130,9 +83,7 @@ export function addTemplateScripts(root: SgRoot<Html>, scripts: TemplateScript[]
     }
   }
 
-  edits.push({ startPos: position, endPos: position, insertedText: text });
-
-  return node.commitEdits(edits);
+  return node.commitEdits([{ startPos: position, endPos: position, insertedText: text }]);
 }
 
 export default async function transform(root: SgRoot<Html>): Promise<string | null> {

@@ -3,7 +3,6 @@ import type { SgNode } from "@codemod.com/jssg-types/main";
 import {
   ConfigEditor,
   findPair,
-  keyName,
   lineIndent,
   namedChildren,
   pairsOf,
@@ -38,18 +37,13 @@ export function migrateEntry(
   const entryPair = findPair(configObject, "entry");
 
   if (!entryPair) {
-    const injected = queueTemplate(
-      configFileName,
-      unquote(templateValue),
-      "./src/index.js",
-      "main",
-    );
+    const injected = queueTemplate(configFileName, unquote(templateValue), "./src/index.js");
 
     findings.pendingEntry = {
       text: templateValue,
       comment: injected
         ? `The template is now the entry: it must load the previous default entry via ${templateScriptTag(
-            { src: injected, chunkName: "main" },
+            injected,
           )} (added by the HTML workflow step when the template is included)`
         : `The template is now the entry: reference the previous entry (webpack's default is ./src/index.js) from it, e.g. <script defer src="./src/index.js"></script>`,
     };
@@ -66,18 +60,15 @@ export function migrateEntry(
     return;
   }
 
-  const chunkName = entryValue?.is("object") ? keyName(pairsOf(entryValue)[0]) ?? "main" : "main";
   const injected = queueTemplate(
     configFileName,
     unquote(templateValue),
     unquote(replaceable.text()),
-    chunkName,
   );
   const comment = injected
-    ? `The template is now the entry: it must load the previous entry via ${templateScriptTag({
-        src: injected,
-        chunkName,
-      })} (added by the HTML workflow step when the template is included)`
+    ? `The template is now the entry: it must load the previous entry via ${templateScriptTag(
+        injected,
+      )} (added by the HTML workflow step when the template is included)`
     : `The template is now the entry: reference the previous entry from it, e.g. <script defer src=${replaceable.text()}></script>`;
   const multiline = configObject.range().start.line !== configObject.range().end.line;
 
