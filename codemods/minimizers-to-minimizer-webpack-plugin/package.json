@@ -1,0 +1,28 @@
+{
+  "name": "@webpack/minimizers-to-minimizer-webpack-plugin",
+  "private": true,
+  "version": "0.0.0",
+  "description": "Replace the Terser, CSS and HTML minimizer plugins with minimizer-webpack-plugin.",
+  "type": "module",
+  "scripts": {
+    "test": "npm run test:workflow && npm run test:package-json",
+    "test:workflow": "npx codemod@1.18.7 jssg test -l typescript ./src/workflow.ts",
+    "test:package-json": "npx codemod@1.18.7 jssg test -l json ./tests/package-json.ts ./tests/package-json"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/webpack/codemods.git",
+    "directory": "codemods/minimizers-to-minimizer-webpack-plugin",
+    "bugs": "https://github.com/webpack/codemods/issues"
+  },
+  "author": "Sebastian Beltran <bjohansebas@gmail.com>",
+  "license": "MIT",
+  "homepage": "https://github.com/webpack/codemods/blob/main/codemods/minimizers-to-minimizer-webpack-plugin/README.md",
+  "dependencies": {
+    "@webpack/codemod-utils": "*",
+    "@webpack/minimizer-utils": "*"
+  },
+  "devDependencies": {
+    "@codemod.com/jssg-types": "^1.6.2"
+  }
+}
