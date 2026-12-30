@@ -13,7 +13,11 @@ import {
 import { parse } from "codemod:ast-grep";
 
 import { type ConfigContext, assetModuleProperties } from "./asset-module";
-import { ASSET_LOADERS, type AssetLoader, loaderUseOf, withoutComments } from "./loaders";
+import { migrateChains } from "./chain";
+import { matchesHtml } from "./html";
+import { ASSET_LOADERS, type AssetLoader, type LoaderUse, loaderUseOf } from "./loaders";
+import { migrateRequests } from "./requests";
+import { withoutComments } from "./resolve";
 import { recordUsage } from "./usage-state";
 
 const CONDITIONS = [
@@ -29,7 +33,6 @@ const CONDITIONS = [
 ];
 // Settings of the asset module itself, or nested rules with their own loaders.
 const CONFLICTING_KEYS = ["parser", "generator", "loaders", "query", "rules", "oneOf"];
-const HTML_SAMPLES = ["index.html", "index.htm", "index.ejs"];
 
 function mentionedLoaders(rootNode: SgNode<Js>): AssetLoader[] {
   const texts = rootNode
@@ -47,23 +50,6 @@ function isRule(node: SgNode<Js>): boolean {
   return !!owner?.is("pair") && ["rules", "oneOf"].includes(keyName(owner) ?? "");
 }
 
-function matchesHtml(condition: SgNode<Js> | null | undefined, whenUnreadable: boolean): boolean {
-  if (!condition) return whenUnreadable;
-  if (condition.is("array")) {
-    return withoutComments(namedChildren(condition)).some((item) =>
-      matchesHtml(item, whenUnreadable),
-    );
-  }
-  if (!condition.is("regex")) return whenUnreadable;
-  try {
-    const flags = condition.field("flags")?.text() ?? "";
-    const regex = new RegExp(condition.field("pattern")?.text() ?? "", flags);
-    return HTML_SAMPLES.some((file) => regex.test(file));
-  } catch {
-    return whenUnreadable;
-  }
-}
-
 // html-webpack-plugin compiles its template as a module, and fails when a rule
 // makes it an asset.
 function mayMatchTemplate(rule: SgNode<Js>): boolean {
@@ -78,12 +64,11 @@ function migrateRule(
   rule: SgNode<Js>,
   context: Omit<ConfigContext, "quote">,
   usesHtmlPlugin: boolean,
-): AssetLoader | null {
+): LoaderUse | null {
   // A spread or a shorthand could hold any of the keys below.
-  const members = withoutComments(namedChildren(rule));
-  if (members.some((member) => !member.is("pair") && !CONDITIONS.includes(member.text()))) {
-    return null;
-  }
+  const members = withoutComments(namedChildren(rule)).filter((member) => !member.is("pair"));
+  const known = findPair(rule, "loader") ? [...CONDITIONS, "options"] : CONDITIONS;
+  if (members.some((member) => !known.includes(member.text()))) return null;
   if (CONFLICTING_KEYS.some((name) => findPair(rule, name))) return null;
   const typePair = findPair(rule, "type");
   if (typePair && staticString(typePair.field("value")) !== "javascript/auto") return null;
@@ -98,7 +83,7 @@ function migrateRule(
   const list = value ? unwrapFilterCall(value) : null;
   const entries = list?.is("array") ? withoutComments(namedChildren(list)) : [];
   const target = list?.is("array") ? entries[0] : (value ?? rule);
-  const use = target && loaderUseOf(target);
+  const use = target && loaderUseOf(target, context.rootNode);
   if (!use) return null;
   const remaining = entries.slice(1);
   if (remaining.some((entry) => mentionedLoaders(entry).length)) return null;
@@ -108,7 +93,9 @@ function migrateRule(
     .findAll({ rule: { kind: "string" } })
     .find((node) => node.text().includes(use.loader));
   const quote = loaderString?.text().startsWith("'") ? "'" : '"';
-  const properties = assetModuleProperties(use, { ...context, quote });
+  const properties = assetModuleProperties(use, { ...context, quote })?.map(
+    ([name, text]) => `${name}: ${text}`,
+  );
   if (!properties) return null;
 
   const isMultiline = rule.text().includes("\n");
@@ -127,9 +114,21 @@ function migrateRule(
     editor.replace(replaced, properties.join(separator));
   }
   if (typePair) editor.markForRemoval(typePair);
-  const optionsPair = usePair ? undefined : findPair(rule, "options");
-  if (optionsPair) editor.markForRemoval(optionsPair);
-  return use.loader;
+  const options = usePair
+    ? undefined
+    : (findPair(rule, "options") ?? members.find((member) => member.text() === "options"));
+  if (options) editor.markForRemoval(options);
+  return use;
+}
+
+// Drops a variable whose options are now in the rules, unless something else
+// uses it.
+function removeOptionsVariable(editor: ConfigEditor, declarator: SgNode<Js>): void {
+  const statement = declarator.parent();
+  const name = declarator.field("name")?.text();
+  if (!statement || !name || statement.parent()?.is("export_statement")) return;
+  const count = namedChildren(statement).filter((child) => child.is("variable_declarator")).length;
+  if (count === 1) editor.removeBindingIfUnused({ name, statement });
 }
 
 export default async function transform(root: SgRoot<Js>): Promise<string | null> {
@@ -138,27 +137,34 @@ export default async function transform(root: SgRoot<Js>): Promise<string | null
   if (!mentioned.length) return null;
 
   const editor = new ConfigEditor(rootNode);
+  const filename = root.filename();
   const context = {
     rootNode,
     hasAssetModuleFilename: editor.source.includes("assetModuleFilename"),
+    isTypeScript: [".ts", ".mts", ".cts", ".tsx"].some((extension) => filename.endsWith(extension)),
   };
   const usesHtmlPlugin = editor.source.includes("html-webpack-plugin");
-  const migrated = new Set<AssetLoader>();
+  const uses = migrateChains(editor, context);
   for (const node of rootNode.findAll({ rule: { kind: "object", has: { kind: "pair" } } })) {
     if (!pairsOf(node).some((pair) => ["use", "loader"].includes(keyName(pair) ?? ""))) continue;
     if (!isRule(node)) continue;
-    const loader = migrateRule(editor, node, context, usesHtmlPlugin);
-    if (loader) migrated.add(loader);
+    const use = migrateRule(editor, node, context, usesHtmlPlugin);
+    if (use) uses.push(use);
   }
+  // Types for these requests are declared by name, in `declare module`.
+  const requests = context.isTypeScript ? [] : migrateRequests(editor);
   editor.finalizeRemovals();
+  for (const declarator of new Set(uses.flatMap((use) => use.declarators))) {
+    removeOptionsVariable(editor, declarator);
+  }
 
-  if (!migrated.size) {
-    recordUsage(root.filename(), { migrated: [], mentioned });
+  if (!uses.length && !requests.length) {
+    recordUsage(filename, { migrated: [], mentioned });
     return null;
   }
   const output = editor.commit();
-  recordUsage(root.filename(), {
-    migrated: [...migrated],
+  recordUsage(filename, {
+    migrated: [...new Set([...uses.map((use) => use.loader), ...requests])],
     mentioned: mentionedLoaders(parse<Js>("typescript", output).root()),
   });
   return output;
