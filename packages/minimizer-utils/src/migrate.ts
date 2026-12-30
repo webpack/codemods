@@ -35,10 +35,9 @@ interface PluginCall {
 const REFERENCE_KINDS = ["identifier", "member_expression", "call_expression"];
 
 // Whether an object only has options the new package shares, as far as it shows.
-function hasSharedOptions(object: SgNode<Js>, acceptsSpread: boolean): boolean {
+function hasSharedOptions(object: SgNode<Js>): boolean {
   return namedChildren(object).every((child) => {
-    if (child.is("comment")) return true;
-    if (child.is("spread_element")) return acceptsSpread;
+    if (child.is("comment") || child.is("spread_element")) return true;
     if (child.is("shorthand_property_identifier")) return SHARED_OPTIONS.includes(child.text());
     return child.is("pair") && SHARED_OPTIONS.includes(keyName(child) ?? "");
   });
@@ -53,26 +52,6 @@ function declaredObjects(reference: SgNode<Js>): SgNode<Js>[] {
     .filter((declarator) => declarator.field("name")?.text() === reference.text())
     .map((declarator) => declarator.field("value"))
     .filter((value): value is SgNode<Js, "object"> => !!value?.is("object"));
-}
-
-function readCall(node: SgNode<Js>, acceptsUnknown: boolean): PluginCall | null {
-  const args = node.field("arguments");
-  const values = args ? namedChildren(args).filter((child) => !child.is("comment")) : [];
-  if (!values.length) return { node, options: null, reference: null };
-  const [value] = values;
-  if (values.length > 1) return null;
-  if (value.is("object")) {
-    const spreads = namedChildren(value)
-      .filter((child) => child.is("spread_element"))
-      .flatMap((spread) => namedChildren(spread));
-    const isSupported =
-      hasSharedOptions(value, acceptsUnknown) &&
-      spreads.flatMap(declaredObjects).every((object) => hasSharedOptions(object, true));
-    return isSupported ? { node, options: value, reference: null } : null;
-  }
-  if (!acceptsUnknown || !REFERENCE_KINDS.some((kind) => value.kind() === kind)) return null;
-  const isSupported = declaredObjects(value).every((object) => hasSharedOptions(object, true));
-  return isSupported ? { node, options: null, reference: value } : null;
 }
 
 function hasOption(options: SgNode<Js>, name: string): boolean {
@@ -95,6 +74,30 @@ function usesOwnFunctions(options: SgNode<Js>, name: string): boolean {
   return functions.every(
     (node) => node.is("member_expression") && node.field("object")?.text() === name,
   );
+}
+
+function readCall(
+  node: SgNode<Js>,
+  name: string,
+  keepsCustomFunctions: boolean,
+): PluginCall | null {
+  const args = node.field("arguments");
+  const values = args ? namedChildren(args).filter((child) => !child.is("comment")) : [];
+  if (!values.length) return { node, options: null, reference: null };
+  const [value] = values;
+  if (values.length > 1) return null;
+  const isSupported = (object: SgNode<Js>): boolean =>
+    hasSharedOptions(object) && (keepsCustomFunctions || usesOwnFunctions(object, name));
+  if (value.is("object")) {
+    const spreads = namedChildren(value)
+      .filter((child) => child.is("spread_element"))
+      .flatMap((spread) => namedChildren(spread));
+    const objects = [value, ...spreads.flatMap(declaredObjects)];
+    return objects.every(isSupported) ? { node, options: value, reference: null } : null;
+  }
+  if (!REFERENCE_KINDS.some((kind) => value.kind() === kind)) return null;
+  const objects = declaredObjects(value);
+  return objects.every(isSupported) ? { node, options: null, reference: value } : null;
 }
 
 // Put properties before the others, so that a spread after them can override
@@ -140,12 +143,8 @@ export function migrateMinimizer(
     const parent = use.parent();
     const property = parent?.is("member_expression") ? parent.field("property") : null;
     if (parent?.is("new_expression")) {
-      // Options out of sight could hold a function the new package calls differently.
-      const call = readCall(parent, definition.keepsCustomFunctions);
+      const call = readCall(parent, name, definition.keepsCustomFunctions);
       if (!call) return null;
-      if (call.options && !definition.keepsCustomFunctions && !usesOwnFunctions(call.options, name)) {
-        return null;
-      }
       calls.push(call);
     } else if (property && definition.functions.has(property.text())) {
       functions.push(property);
