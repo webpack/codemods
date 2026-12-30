@@ -2,7 +2,7 @@
 
 Replaces `file-loader`, `url-loader` and `raw-loader` with webpack's built-in [asset modules](https://webpack.js.org/guides/asset-modules/), and removes the loaders from `package.json`.
 
-> Requires **webpack 5**. Rules with `emitFile` or with both `outputPath` and `publicPath` use generator options added in later 5.x releases, so update to the latest webpack 5 first.
+> Requires **webpack 5**. Some of the options it writes only exist in recent versions, so it also updates `webpack` in `package.json` when it is on an older 5.x.
 
 ## Usage
 
@@ -71,38 +71,76 @@ module.exports = {
 | `url-loader` with `limit: false`       | `asset/resource`                                   |
 | `raw-loader`                           | `asset/source`                                     |
 
-| Option                        | Becomes                                                                  |
-| ----------------------------- | ------------------------------------------------------------------------ |
-| `name`                        | `generator.filename`, with `.[ext]` written as `[ext]`                    |
-| `outputPath`                  | Part of `generator.filename`, or `generator.outputPath` next to `publicPath` |
-| `publicPath`                  | `generator.publicPath`, with the final slash the loader added             |
-| `emitFile`                    | `generator.emit`                                                         |
-| `mimetype`, `encoding: false` | `generator.dataUrl`                                                      |
-| `esModule`                    | Removed                                                                  |
+| Option                          | Becomes                                                                      |
+| ------------------------------- | ---------------------------------------------------------------------------- |
+| `name`                          | `generator.filename`, with `.[ext]` written as `[ext]`                        |
+| `outputPath`                    | Part of `generator.filename`, or `generator.outputPath` next to `publicPath` |
+| `publicPath`                    | `generator.publicPath`, with the final slash the loader added                 |
+| `emitFile`                      | `generator.emit`                                                             |
+| `mimetype`, `encoding: false`, `generator` | `generator.dataUrl`                                               |
+| `esModule`                      | Removed                                                                      |
 
 It also:
 
+- Follows options held in a `const`, and removes the variable when nothing else uses it.
 - Reads options written in the request, such as `url-loader?limit=8192`.
+- Turns a `limit` that isn't a number into one: `isProd ? 8192 : false` becomes `isProd ? 8192 : -1`, and `process.env.LIMIT || 8192` is wrapped in `Number()`.
 - Keeps the loaders that run before the replaced one, such as `image-webpack-loader`.
 - Removes `type: "javascript/auto"`, which was needed to use these loaders with webpack 5.
 - Removes a loader from `package.json` only when no file, script or other field still names it.
 
 Run your package manager's install command afterwards.
 
+### Functions and placeholders
+
+webpack calls functions with other arguments, so the codemod wraps them:
+
+```js
+// Before
+options: { name: (file) => (file.includes("icons") ? "icons/[name].[ext]" : "[name].[ext]") }
+
+// After
+generator: {
+  filename: ({ module }) =>
+    ((file) => (file.includes("icons") ? "icons/[name][ext]" : "[name][ext]"))(module.nameForCondition()),
+}
+```
+
+`[folder]` and the groups of `regExp` don't exist in webpack, so they become a function as well. Hash digests stay (`[md5:hash:base64:8]` becomes `[hash:base64:8]`), but webpack uses `output.hashFunction` instead of the type written there.
+
+### `webpack-chain`
+
+Rules written with `webpack-chain`, as in Vue CLI's `chainWebpack`, get `.set("type", …)`, `.set("parser", …)` and `.set("generator", …)` instead of `.use(…).loader(…).options(…)`.
+
+### Requests in source files
+
+```js
+// Before
+import text from "!!raw-loader!./file.txt";
+
+// After
+import text from "./file.txt.webpack[asset/source]!=!!!./file.txt";
+```
+
+Both ignore the loaders of your rules. If no rule matches the file, you can write `import text from "./file.txt" with { type: "text" }` instead.
+
 ## Check after running it
 
 - **`require("./image.png").default` becomes `undefined`.** The loaders exported an ES module by default, and asset modules export the value itself. Search your source files for these calls and remove `.default`. `import image from "./image.png"` keeps working.
-- Files without a `name` option get a shorter hash (20 characters instead of 32), so their URLs change once.
+- Files without a `name` option get a shorter hash (20 characters instead of 32), so their URLs change once. So do names with a hash type or a digest such as `base62`.
 - Files without an extension no longer get `.bin`, and can't be inlined without a `mimetype`.
 - `[path]` can point outside the output folder for files outside webpack's `context`. The loaders replaced `..` with `_`.
+- `[folder]` is empty in the loaders for files directly in webpack's `context`, and the name of that folder after the codemod.
 
 ## What is left untouched
 
-- Requests in source files, such as `!!raw-loader!./file.txt`. They keep working and the loader stays in `package.json`. Those starting with `-!`, or without a prefix, don't work on files that also match a migrated rule: change them to `!!`.
-- Rules that can match `.html` or `.ejs` files in a configuration using `html-webpack-plugin`, which can't read its template as an asset. If the plugin is in another file, restore the loader for the template.
 - Rules where another loader runs after the asset loader, such as `["@svgr/webpack", "url-loader"]`.
-- Names with a function, `[folder]`, `[emoji]`, `regExp` groups, or a hash type or digest such as `[md5:hash:base64:8]`.
-- `outputPath` and `publicPath` functions, `postTransformPublicPath`, the `generator` option, `mimetype: false`, other encodings and other fallback loaders.
-- A `limit` that may not be a number, because webpack only accepts numbers.
-- Options held in a variable or containing a spread.
-- `webpack-chain` configurations, such as `chainWebpack` in Vue CLI.
+- Rules that can match `.html` or `.ejs` files in a configuration using `html-webpack-plugin`, which can't read its template as an asset. If the plugin is in another file, restore the loader for the template.
+- `[emoji]`, `postTransformPublicPath`, `mimetype: false`, encodings other than base64, and other fallback loaders, such as `responsive-loader`.
+- `outputPath` functions that look inside the name, because webpack passes it before filling in the placeholders, and `publicPath` functions that add something after it.
+- `generator` functions that use the MIME type when the `mimetype` option isn't set.
+- A `limit` that may not be a number in a way the codemod can't see, such as `getLimit()`.
+- Options that come from another file, or from a variable the file changes.
+- `webpack-chain` rules that use `.tap()`, don't have `.test()` in the same chain, or add loaders in several places.
+- Requests with `!!raw-loader!` in TypeScript files, whose types are declared by name, in `require()` without `.default`, and those with a query or a variable path.
+- Requests with `!!url-loader!` or `!!file-loader!`. They keep working. Those starting with `-!`, or without a prefix, don't work on files that also match a migrated rule: change them to `!!`.
