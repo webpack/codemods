@@ -5,6 +5,7 @@ import { acquireLock, getState, setState } from "codemod:workflow";
 const SOURCES_KEY = "webpack-native-html:sources";
 const TEMPLATES_KEY = "webpack-native-html:templates";
 const MINIMIZERS_KEY = "webpack-native-html:minimizers";
+const RAW_LOADER_KEY = "webpack-native-html:raw-loader";
 
 // Use one spelling for filenames from the JS, HTML and JSON parsers, including
 // Windows filenames. Resolving these paths never opens or writes a file.
@@ -96,6 +97,27 @@ export function minimizerUsageUnder(manifestFilename: string): MinimizerUsage {
       .filter(([filename]) => directory === "." || filename.startsWith(`${directory}/`))
       .map(([, usage]) => usage),
   );
+}
+
+export function recordRawLoaderReplaced(filename: string): void {
+  const release = acquireLock(RAW_LOADER_KEY);
+
+  try {
+    const files = getState<string[]>(RAW_LOADER_KEY) ?? [];
+
+    setState(RAW_LOADER_KEY, [...files, normalizeFilename(filename)]);
+  } finally {
+    release();
+  }
+}
+
+// Whether raw-loader was replaced in the manifest's directory. Otherwise files
+// this codemod doesn't read could be its only users.
+export function replacedRawLoaderUnder(manifestFilename: string): boolean {
+  const directory = directoryOf(manifestFilename);
+  const files = getState<string[]>(RAW_LOADER_KEY) ?? [];
+
+  return files.some((filename) => directory === "." || filename.startsWith(`${directory}/`));
 }
 
 export function queueTemplate(

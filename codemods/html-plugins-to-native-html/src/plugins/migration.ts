@@ -6,10 +6,12 @@ import {
   findPair,
   guardBranchesOf,
   namedChildren,
+  staticString,
   unquote,
   unwrapFilterCall,
 } from "@webpack/codemod-utils";
 import { ConfigPlans } from "../config-plan";
+import { keepHtmlRules, needsTemplateLoader, templatePath } from "../loaders/page-rules";
 import type { Minification } from "../minification";
 import { CompanionPlugins } from "./companions";
 import { PLUGIN_MODULE, isRequireOf } from "./bindings";
@@ -22,6 +24,7 @@ const MULTI_PAGE_SKIPPED_OPTIONS = new Set(["chunks", "filename"]);
 export class HtmlPluginMigration {
   migrated = false;
   retained = false;
+  replacedRawLoader = false;
   private readonly pluginNames: Set<string>;
   private readonly configFileName: string;
 
@@ -82,6 +85,29 @@ export class HtmlPluginMigration {
       : constructorNode;
 
     return isRequireOf(inner, PLUGIN_MODULE) ? element : null;
+  }
+
+  // Keeps the plugin when its template needs a loader. This has to be known
+  // before editing any rule of the config.
+  blockTemplateLoaders(pluginsPair: SgNode<Js>): void {
+    const configObject = pluginsPair.parent();
+    const value = unwrapFilterCall(pluginsPair.field("value") ?? pluginsPair);
+
+    if (!configObject?.is("object") || !value.is("array")) {
+      return;
+    }
+
+    for (const element of namedChildren(value)) {
+      const argumentsNode = this.pluginInstantiationOf(element)?.field("arguments");
+      const options = argumentsNode ? namedChildren(argumentsNode)[0] : undefined;
+      const template = options?.is("object")
+        ? staticString(findPair(options, "template")?.field("value"))
+        : null;
+
+      if (template !== null && needsTemplateLoader(configObject, templatePath(template))) {
+        this.blockedConfigs.add(configObject.range().start.index);
+      }
+    }
   }
 
   transformPluginsPair(pluginsPair: SgNode<Js>): void {
@@ -172,6 +198,15 @@ export class HtmlPluginMigration {
     }
 
     const findings = collectFindings(firstOptions);
+
+    if (findings.templateValue !== null) {
+      const written = unquote(findings.templateValue);
+      const path = templatePath(written);
+
+      this.replacedRawLoader ||= path !== written;
+      findings.templateValue = findings.templateValue.replace(written, () => path);
+    }
+
     const plan = this.plans.planFor(configObject);
     const mode: PageMode = findings.templateValue !== null ? "template" : "single";
 
@@ -181,6 +216,10 @@ export class HtmlPluginMigration {
       noteMultiPageEntry(configObject, findings);
     }
 
+    this.keepRules(
+      configObject,
+      findings.templateValue === null ? null : unquote(findings.templateValue),
+    );
     this.mergeIntoPlan(configObject, findings);
 
     const siblingRemoved = this.companions.processSiblings(
@@ -192,6 +231,12 @@ export class HtmlPluginMigration {
 
     this.removeInstances(pluginsPair, elements, [instances[0].element, ...siblingRemoved]);
     this.migrated = true;
+  }
+
+  private keepRules(configObject: SgNode<Js>, template: string | null): void {
+    if (keepHtmlRules(this.editor, configObject, template)) {
+      this.replacedRawLoader = true;
+    }
   }
 
   private removeInstances(
@@ -291,6 +336,8 @@ export class HtmlPluginMigration {
     }
 
     plan.minification.push(...minification);
+
+    this.keepRules(configObject, null);
 
     const siblingRemoved = this.companions.processSiblings(
       elements,

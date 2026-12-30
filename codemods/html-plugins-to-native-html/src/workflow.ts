@@ -6,7 +6,7 @@ import { HTML_MINIMIZER, migrateRemainingMinimizers } from "@webpack/minimizer-u
 
 import { ConfigPlans } from "./config-plan";
 import { HtmlLoaderRules } from "./loaders/rules";
-import { recordMinimizerUsage, recordSource } from "./migration-state";
+import { recordMinimizerUsage, recordRawLoaderReplaced, recordSource } from "./migration-state";
 import { sourcePackageReferences } from "./package-references";
 import { PLUGIN_MODULE } from "./plugins/bindings";
 import { CompanionPlugins } from "./plugins/companions";
@@ -47,6 +47,10 @@ function migrateConfiguration(root: SgRoot<Js>): string | null {
 
   // Retained loaders and companion plugins must be identified before plugins
   // or templates are changed in their owning configuration.
+  for (const pair of pluginsPairs) {
+    plugins.blockTemplateLoaders(pair);
+  }
+
   rules.transformRules(usePairs, loaderPairs);
 
   for (const pair of pluginsPairs) {
@@ -62,6 +66,10 @@ function migrateConfiguration(root: SgRoot<Js>): string | null {
 
   if (!editor.hasEdits) {
     return null;
+  }
+
+  if (plugins.replacedRawLoader) {
+    recordRawLoaderReplaced(root.filename());
   }
 
   for (const binding of [...bindings, ...companions.bindings]) {
