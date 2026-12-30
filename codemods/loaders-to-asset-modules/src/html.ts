@@ -1,6 +1,6 @@
 import type Js from "@codemod.com/jssg-types/langs/javascript";
 import type { SgNode } from "@codemod.com/jssg-types/main";
-import { namedChildren } from "@webpack/codemod-utils";
+import { findPair, keyName, namedChildren } from "@webpack/codemod-utils";
 
 import { withoutComments } from "./resolve";
 
@@ -26,4 +26,24 @@ export function matchesHtml(
   } catch {
     return whenUnreadable;
   }
+}
+
+// Whether the file configures html-webpack-plugin, or the native HTML support
+// that `html-plugins-to-native-html` replaces it with. Neither can read its
+// pages from a rule that makes them an asset.
+export function buildsHtml(rootNode: SgNode<Js>): boolean {
+  if (rootNode.text().includes("html-webpack-plugin")) return true;
+  return rootNode.findAll({ rule: { kind: "pair" } }).some((pair) => {
+    const name = keyName(pair);
+    const value = pair.field("value");
+    if (name === "htmlFilename") return true;
+    if (name === "experiments" && value?.is("object")) {
+      const html = findPair(value, "html")?.field("value");
+      return !!html && !html.is("false");
+    }
+    if (name !== "entry" || !value) return false;
+    return value
+      .findAll({ rule: { kind: "string_fragment" } })
+      .some((fragment) => fragment.text().endsWith(".html"));
+  });
 }

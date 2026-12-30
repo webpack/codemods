@@ -135,7 +135,7 @@ Both ignore the loaders of your rules. If no rule matches the file, you can writ
 ## What is left untouched
 
 - Rules where another loader runs after the asset loader, such as `["@svgr/webpack", "url-loader"]`.
-- Rules that can match `.html` or `.ejs` files in a configuration using `html-webpack-plugin`, which can't read its template as an asset. If the plugin is in another file, restore the loader for the template.
+- Rules that can match `.html` or `.ejs` files in a configuration using `html-webpack-plugin` or native HTML, which can't read a page as an asset. To move the plugin to native HTML, run [`html-plugins-to-native-html`](../html-plugins-to-native-html). If the pages are configured in another file, restore the loader for them.
 - `[emoji]`, `postTransformPublicPath`, `mimetype: false`, encodings other than base64, and other fallback loaders, such as `responsive-loader`.
 - `outputPath` functions that look inside the name, because webpack passes it before filling in the placeholders, and `publicPath` functions that add something after it.
 - `generator` functions that use the MIME type when the `mimetype` option isn't set.

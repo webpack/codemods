@@ -14,7 +14,7 @@ import { parse } from "codemod:ast-grep";
 
 import { type ConfigContext, assetModuleProperties } from "./asset-module";
 import { migrateChains } from "./chain";
-import { matchesHtml } from "./html";
+import { buildsHtml, matchesHtml } from "./html";
 import { ASSET_LOADERS, type AssetLoader, type LoaderUse, loaderUseOf } from "./loaders";
 import { migrateRequests } from "./requests";
 import { withoutComments } from "./resolve";
@@ -50,9 +50,8 @@ function isRule(node: SgNode<Js>): boolean {
   return !!owner?.is("pair") && ["rules", "oneOf"].includes(keyName(owner) ?? "");
 }
 
-// html-webpack-plugin compiles its template as a module, and fails when a rule
-// makes it an asset.
-function mayMatchTemplate(rule: SgNode<Js>): boolean {
+// Pages and templates are compiled as modules, so they can't be assets.
+function mayMatchPage(rule: SgNode<Js>): boolean {
   return (
     matchesHtml(findPair(rule, "test")?.field("value"), true) &&
     !matchesHtml(findPair(rule, "exclude")?.field("value"), false)
@@ -63,7 +62,7 @@ function migrateRule(
   editor: ConfigEditor,
   rule: SgNode<Js>,
   context: Omit<ConfigContext, "quote">,
-  usesHtmlPlugin: boolean,
+  hasPages: boolean,
 ): LoaderUse | null {
   // A spread or a shorthand could hold any of the keys below.
   const members = withoutComments(namedChildren(rule)).filter((member) => !member.is("pair"));
@@ -87,7 +86,7 @@ function migrateRule(
   if (!use) return null;
   const remaining = entries.slice(1);
   if (remaining.some((entry) => mentionedLoaders(entry).length)) return null;
-  if (usesHtmlPlugin && mayMatchTemplate(rule)) return null;
+  if (hasPages && mayMatchPage(rule)) return null;
 
   const loaderString = target
     .findAll({ rule: { kind: "string" } })
@@ -143,12 +142,12 @@ export default async function transform(root: SgRoot<Js>): Promise<string | null
     hasAssetModuleFilename: editor.source.includes("assetModuleFilename"),
     isTypeScript: [".ts", ".mts", ".cts", ".tsx"].some((extension) => filename.endsWith(extension)),
   };
-  const usesHtmlPlugin = editor.source.includes("html-webpack-plugin");
+  const hasPages = buildsHtml(rootNode);
   const uses = migrateChains(editor, context);
   for (const node of rootNode.findAll({ rule: { kind: "object", has: { kind: "pair" } } })) {
     if (!pairsOf(node).some((pair) => ["use", "loader"].includes(keyName(pair) ?? ""))) continue;
     if (!isRule(node)) continue;
-    const use = migrateRule(editor, node, context, usesHtmlPlugin);
+    const use = migrateRule(editor, node, context, hasPages);
     if (use) uses.push(use);
   }
   // Types for these requests are declared by name, in `declare module`.
