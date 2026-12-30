@@ -1,0 +1,177 @@
+import type Js from "@codemod.com/jssg-types/langs/javascript";
+import type { Rule, SgNode } from "@codemod.com/jssg-types/main";
+import {
+  type ConfigEditor,
+  type ModuleBinding,
+  keyName,
+  lineIndent,
+  namedChildren,
+  unwrapFilterCall,
+} from "@webpack/codemod-utils";
+
+export interface Migration {
+  packageName: string;
+  bindings: ModuleBinding[];
+  // Returns whether at least one configuration was migrated.
+  run(): boolean;
+}
+
+export function membersOf(node: SgNode<Js>): SgNode<Js>[] {
+  return namedChildren(node).filter((child) => !child.is("comment"));
+}
+
+// Files parse as TypeScript, whose extra kinds the JavaScript types don't list.
+const WRAPPER: Rule<Js> = {
+  any: [
+    "parenthesized_expression",
+    "as_expression",
+    "satisfies_expression",
+    "non_null_expression",
+  ].map((kind) => ({ kind }) as Rule<Js>),
+};
+
+// `(x)`, `x as T`, `x satisfies T` and `x!` all evaluate to `x`.
+export function unwrapExpression(node: SgNode<Js>): SgNode<Js> {
+  let current = node;
+  while (current.matches({ rule: WRAPPER })) {
+    const inner = membersOf(current)[0];
+    if (!inner) break;
+    current = inner;
+  }
+  return current;
+}
+
+// A property with the given name, quoted or not.
+export function pairRule(name: string): Rule<Js> {
+  return { kind: "pair", has: { field: "key", regex: `^["']?${name}["']?$` } };
+}
+
+// What a plugin is called through: one of its bindings or an inline `require`,
+// or one of the given exports read from them.
+export function pluginReferenceRule(
+  packageName: string,
+  bindings: ModuleBinding[],
+  exportNames: string[],
+): Rule<Js> {
+  const module: Rule<Js> = {
+    any: [
+      { pattern: `require("${packageName}")` },
+      { pattern: `require('${packageName}')` },
+      ...bindings.map(({ name }) => ({ kind: "identifier" as const, regex: `^${escapeRegex(name)}$` })),
+    ],
+  };
+  return {
+    any: [
+      module,
+      {
+        kind: "member_expression",
+        all: [
+          { has: { field: "object", ...module } },
+          { has: { field: "property", regex: `^(?:${exportNames.join("|")})$` } },
+        ],
+      },
+    ],
+  };
+}
+
+function escapeRegex(text: string): string {
+  return text.replace(/[$]/g, "\\$&");
+}
+
+// The options passed to a plugin, by name. Null when they can't all be read:
+// not an object literal, or holding spreads, shorthands, methods, computed keys.
+export function readOptions(args: SgNode<Js> | null): Map<string, SgNode<Js>> | null {
+  const options = new Map<string, SgNode<Js>>();
+  const values = args ? membersOf(args) : [];
+  if (!values.length) return options;
+  const literal = unwrapExpression(values[0]);
+  if (values.length > 1 || !literal.is("object")) return null;
+  for (const member of membersOf(literal)) {
+    const value = member.is("pair") ? member.field("value") : null;
+    const name = keyName(member);
+    if (!value || !name || member.field("key")?.is("computed_property_name")) return null;
+    options.set(name, unwrapExpression(value));
+  }
+  return options;
+}
+
+export interface PluginList {
+  // The elements the plugin calls sit in, as they appear in the list.
+  matches: { element: SgNode<Js>; call: SgNode<Js> }[];
+  // Whether the list holds anything else.
+  hasOthers: boolean;
+}
+
+// Split a `plugins`/`externals` value into the plugin's calls and the rest.
+export function readPluginList(
+  value: SgNode<Js>,
+  pluginCall: Rule<Js>,
+): PluginList {
+  const list = unwrapFilterCall(unwrapExpression(value));
+  const elements = list.is("array") ? membersOf(list) : [list];
+  const matches = elements
+    .map((element) => ({ element, call: unwrapExpression(element) }))
+    .filter(({ call }) => call.matches({ rule: pluginCall }));
+  return { matches, hasOthers: matches.length < elements.length };
+}
+
+export function hasSpread(object: SgNode<Js>): boolean {
+  return object.matches({ rule: { has: { kind: "spread_element" } } });
+}
+
+// Whether the object defines the property, in any form (pair, shorthand, method).
+export function definesProperty(object: SgNode<Js>, name: string): boolean {
+  return object.matches({
+    rule: {
+      has: {
+        any: [
+          pairRule(name),
+          { kind: "shorthand_property_identifier", regex: `^${name}$` },
+          { kind: "method_definition", has: { field: "name", regex: `^${name}$` } },
+        ],
+      },
+    },
+  });
+}
+
+// Source text of a node moved to a line with another indentation.
+export function reindent(editor: ConfigEditor, node: SgNode<Js>, indent: string): string {
+  const original = lineIndent(editor.source, node.range().start.index);
+  return node
+    .text()
+    .split("\n")
+    .map((line, index) =>
+      index > 0 && line.startsWith(original) ? indent + line.slice(original.length) : line,
+    )
+    .join("\n");
+}
+
+export function withComment(property: string, comment: string | null, indent: string | null): string {
+  if (!comment) return property;
+  return indent === null ? `/* ${comment} */ ${property}` : `// ${comment}\n${indent}${property}`;
+}
+
+// Indentation of the object's properties, or null when it is on a single line.
+export function propertyIndent(editor: ConfigEditor, pair: SgNode<Js>): string | null {
+  const start = pair.range().start.index;
+  const lineStart = editor.source.lastIndexOf("\n", start - 1) + 1;
+  const indent = lineIndent(editor.source, start);
+  return lineStart + indent.length === start ? indent : null;
+}
+
+// Take the plugin calls out of the pair's list and put the native property in
+// its place, or right after it when the list keeps other elements.
+export function replacePluginCalls(
+  editor: ConfigEditor,
+  pair: SgNode<Js>,
+  list: PluginList,
+  property: string,
+): void {
+  if (!list.hasOthers) {
+    editor.replace(pair, property);
+    return;
+  }
+  for (const { element } of list.matches) editor.markForRemoval(element);
+  const indent = propertyIndent(editor, pair);
+  editor.insertAfter(pair, indent === null ? `, ${property}` : `,\n${indent}${property}`);
+}

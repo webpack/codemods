@@ -1,0 +1,27 @@
+{
+  "name": "@webpack/plugins-to-native-options",
+  "private": true,
+  "version": "0.0.0",
+  "description": "Replace webpack plugins that webpack now covers natively (webpack-node-externals, tsconfig-paths-webpack-plugin) with built-in options.",
+  "type": "module",
+  "scripts": {
+    "test": "npm run test:workflow && npm run test:integration",
+    "test:workflow": "npx codemod@1.18.7 jssg test -l typescript ./src/workflow.ts",
+    "test:integration": "node --test ./tests/*.test.mjs"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/webpack/codemods.git",
+    "directory": "codemods/plugins-to-native-options",
+    "bugs": "https://github.com/webpack/codemods/issues"
+  },
+  "author": "Sebastian Beltran <bjohansebas@gmail.com>",
+  "license": "MIT",
+  "homepage": "https://github.com/webpack/codemods/blob/main/codemods/plugins-to-native-options/README.md",
+  "dependencies": {
+    "@webpack/codemod-utils": "*"
+  },
+  "devDependencies": {
+    "@codemod.com/jssg-types": "^1.6.2"
+  }
+}

@@ -1,0 +1,102 @@
+# @webpack/plugins-to-native-options
+
+Replaces webpack plugins with the built-in options that now cover them:
+
+| Package                         | Replacement                    |
+| ------------------------------- | ------------------------------ |
+| `webpack-node-externals`        | `externalsPresets.nodeModules` |
+| `tsconfig-paths-webpack-plugin` | `resolve.tsconfig`             |
+
+> Requires **webpack >= 5.110.0**, the first version with `externalsPresets.nodeModules`.
+
+## Usage
+
+```sh
+npx codemod run @webpack/plugins-to-native-options
+```
+
+## Example
+
+Before:
+
+```js
+const path = require("path");
+const nodeExternals = require("webpack-node-externals");
+const TsconfigPathsPlugin = require("tsconfig-paths-webpack-plugin");
+
+module.exports = {
+  target: "node",
+  externals: [nodeExternals({ allowlist: [/^@acme\//] })],
+  resolve: {
+    extensions: [".ts", ".js"],
+    plugins: [
+      new TsconfigPathsPlugin({ configFile: path.resolve(__dirname, "tsconfig.build.json") }),
+    ],
+  },
+};
+```
+
+After:
+
+```js
+const path = require("path");
+
+module.exports = {
+  target: "node",
+  externalsPresets: { nodeModules: { allowlist: [/^@acme\//] } },
+  resolve: {
+    extensions: [".ts", ".js"],
+    tsconfig: path.resolve(__dirname, "tsconfig.build.json"),
+  },
+};
+```
+
+## What it does
+
+- Replaces the plugin call and keeps any other `externals` entry or resolver plugin.
+- Removes the `require`/`import` once it is unused.
+- Removes a replaced package from `dependencies` and `devDependencies` when no string in the source files under that `package.json`, and no other field in it, names the package any more.
+
+Each migration is independent: when one plugin in a configuration can't be migrated, the other one still is.
+
+### `webpack-node-externals`
+
+| Option                               | Migration                                                                               |
+| ------------------------------------ | --------------------------------------------------------------------------------------- |
+| `allowlist` (`whitelist` before v2)  | Kept as `nodeModules.allowlist`; a single entry is wrapped in an array                  |
+| `importType: "commonjs"`             | Dropped, unless the configuration sets `output.module` or `experiments.outputModule`    |
+| `modulesDir`, `additionalModuleDirs` | Dropped with a `Review:` comment: webpack resolves each request instead of listing folders |
+| `binaryDirs`                         | Dropped                                                                                 |
+
+Review these differences after migrating:
+
+- With `output.module`, packages loaded with `import` stay `import`s in the output instead of becoming `require()` calls.
+- CSS and other assets imported from a package are bundled, because Node.js can't load them.
+- A package that webpack can't resolve is no longer externalized, so the build reports it as missing.
+
+Left untouched:
+
+- `modulesFromFile`, `includeAbsolutePaths` and any other `importType`.
+- Options that aren't literal, including an `allowlist` held in a variable.
+- Conditional calls such as `isServer && nodeExternals()`.
+- Several calls with different allowlists.
+- Configurations that use object spread, or that already set `externalsPresets.nodeModules`.
+
+### `tsconfig-paths-webpack-plugin`
+
+| Option                                                       | Migration                                                                |
+| ------------------------------------------------------------ | ------------------------------------------------------------------------ |
+| No options                                                   | `resolve.tsconfig: true`                                                 |
+| `configFile` with an absolute path                           | `resolve.tsconfig: <path>`                                               |
+| `extensions`, `mainFields`                                   | Dropped: webpack uses `resolve.extensions` and `resolve.mainFields`      |
+| `silent`, `logLevel`, `logInfoToStdOut`, `colors`            | Dropped: they only configure the plugin's own logging                    |
+
+An absolute path is one the codemod can recognize, such as `path.resolve(...)`, `path.join(__dirname, ...)`, `` `${__dirname}/...` `` or `require.resolve(...)`.
+
+Left untouched:
+
+- A relative `configFile`: webpack resolves it from the importing file, not from the working directory. Make it absolute and run the codemod again.
+- `references`, `baseUrl` and `context`.
+- Several instances in the same `resolve.plugins`.
+- `resolve` objects that use object spread or already set `tsconfig`.
+- Instances outside `resolve.plugins`.
