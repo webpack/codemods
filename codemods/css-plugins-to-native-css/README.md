@@ -164,4 +164,4 @@ When the original `minimizer` array has no `"..."`, the migrated CSS plugin is r
 
 Unsupported settings keep the original plugin and all its options: custom engines or presets, callbacks, asset filters, worker limits, dynamic/spread options, multiple CSS minimizers, conditional minimizers, and conflicting native options. Nested settings without an equivalent, such as `calc.precision`, or disabling whitespace normalization also require manual migration. An explicit `minimizerOptions` object without a preset is retained because cssnano can load an external configuration.
 
-The `css-minimizer-webpack-plugin` package dependency is retained because other files or unsupported configurations may still use it. Remove it after reviewing the remaining uses in your project.
+The codemod removes `css-minimizer-webpack-plugin` from `package.json` once it has migrated every use of it. The package stays when a file, a script, or another field of `package.json` still names it.

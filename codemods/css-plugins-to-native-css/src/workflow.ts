@@ -21,6 +21,7 @@ import {
 } from "@webpack/codemod-utils";
 
 import { migrateMinimizers } from "./minification";
+import { recordMinimizerUsage } from "./minimizer-usage";
 
 const PLUGIN_MODULE = "mini-css-extract-plugin";
 const REMOVABLE_LOADERS = new Set(["style-loader", "css-loader"]);
@@ -921,7 +922,9 @@ class CssMigration {
 }
 
 async function transform(root: SgRoot<Js>): Promise<string | null> {
-  return new CssMigration(root).run();
+  const result = new CssMigration(root).run();
+  recordMinimizerUsage(root.filename(), root.root(), result);
+  return result;
 }
 
 export default transform;

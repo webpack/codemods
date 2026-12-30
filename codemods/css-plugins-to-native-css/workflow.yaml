@@ -26,7 +26,7 @@ nodes:
             - "**/node_modules/**"
           language: typescript
           semantic_analysis: file
-      - name: Remove mini-css-extract-plugin, style-loader, and css-loader from package.json
+      - name: Remove the replaced CSS plugins and loaders from package.json
         js-ast-grep:
           js_file: src/remove-dependencies.ts
           base_path: .
