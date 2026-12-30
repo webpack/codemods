@@ -75,7 +75,7 @@ export function pluginReferenceRule(
 }
 
 function escapeRegex(text: string): string {
-  return text.replace(/[$]/g, "\\$&");
+  return text.replace(/[\\^$.*+?()[\]{}|]/g, "\\$&");
 }
 
 // The options passed to a plugin, by name. Null when they can't all be read:

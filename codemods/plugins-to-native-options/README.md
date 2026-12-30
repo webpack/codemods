@@ -1,13 +1,15 @@
 # @webpack/plugins-to-native-options
 
-Replaces webpack plugins with the built-in options that now cover them:
+Replaces the plugins and loaders that webpack now covers with its built-in options. One command migrates all of these:
 
-| Package                         | Replacement                    |
-| ------------------------------- | ------------------------------ |
-| `webpack-node-externals`        | `externalsPresets.nodeModules` |
-| `tsconfig-paths-webpack-plugin` | `resolve.tsconfig`             |
+| Package                                                                                    | Replacement                    | Migrated by |
+| ------------------------------------------------------------------------------------------ | ------------------------------ | ----------- |
+| `mini-css-extract-plugin`, `style-loader`, `css-loader`, `css-minimizer-webpack-plugin`    | Native CSS                     | [`@webpack/css-plugins-to-native-css`](../css-plugins-to-native-css) |
+| `html-webpack-plugin`, `html-loader` and companion plugins                                 | Native HTML                    | [`@webpack/html-plugins-to-native-html`](../html-plugins-to-native-html) |
+| `webpack-node-externals`                                                                   | `externalsPresets.nodeModules` | This codemod |
+| `tsconfig-paths-webpack-plugin`                                                            | `resolve.tsconfig`             | This codemod |
 
-> Requires **webpack >= 5.110.0**, the first version with `externalsPresets.nodeModules`.
+> Requires **webpack >= 5.112.0**, because of the native HTML migration.
 
 ## Usage
 
@@ -51,7 +53,15 @@ module.exports = {
 };
 ```
 
+## CSS and HTML
+
+The CSS and HTML codemods run first, as steps of this workflow, in their latest published version. Their READMEs describe what they migrate and what to review. To migrate only CSS or only HTML, run that codemod on its own.
+
+The CSS step removes `mini-css-extract-plugin`, `style-loader` and `css-loader` from every `package.json`, even when something else still uses them. Check that before committing if you use Storybook or similar tools.
+
 ## What it does
+
+This section covers the two plugins this codemod migrates itself.
 
 - Replaces the plugin call and keeps any other `externals` entry or resolver plugin.
 - Removes the `require`/`import` once it is unused.

@@ -22,7 +22,7 @@ npx codemod run @webpack/<codemod-name>
 | ------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------- |
 | [`css-plugins-to-native-css`](codemods/css-plugins-to-native-css)               | Migrate `mini-css-extract-plugin`, `style-loader`/`css-loader` rules, and supported `css-minimizer-webpack-plugin` options to webpack's native CSS support and minification. |
 | [`html-plugins-to-native-html`](codemods/html-plugins-to-native-html)           | Migrate `html-webpack-plugin` and `html-loader` to native HTML support and minification.                 |
-| [`plugins-to-native-options`](codemods/plugins-to-native-options/)             | Replace `webpack-node-externals` and `tsconfig-paths-webpack-plugin` with webpack's built-in options.           |
+| [`plugins-to-native-options`](codemods/plugins-to-native-options/)             | Run the CSS and HTML codemods, and replace `webpack-node-externals` and `tsconfig-paths-webpack-plugin` with built-in options. |
 
 ## Contributing
 

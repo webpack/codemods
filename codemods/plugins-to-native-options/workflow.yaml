@@ -9,7 +9,13 @@ nodes:
     runtime:
       type: direct
     steps:
-      - name: Replace webpack plugins that webpack now covers natively (webpack-node-externals, tsconfig-paths-webpack-plugin) with built-in options
+      - name: Migrate CSS plugins and loaders to native CSS
+        codemod:
+          source: "@webpack/css-plugins-to-native-css"
+      - name: Migrate HTML plugins and loaders to native HTML
+        codemod:
+          source: "@webpack/html-plugins-to-native-html"
+      - name: Replace webpack-node-externals and tsconfig-paths-webpack-plugin with built-in options
         js-ast-grep:
           js_file: src/workflow.ts
           base_path: .
