@@ -31,9 +31,9 @@ nodes:
           exclude:
             - "**/node_modules/**"
           language: typescript
-      - name: Remove the replaced plugins from package.json
+      - name: Update webpack and remove the replaced plugins in package.json
         js-ast-grep:
-          js_file: src/remove-dependencies.ts
+          js_file: src/package-json.ts
           base_path: .
           include:
             - "**/package.json"

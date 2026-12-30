@@ -1,0 +1,7 @@
+{
+  "name": "app",
+  "peerDependencies": {
+    "typescript": "^5.9.0",
+    "webpack": "^5.0.0"
+  }
+}

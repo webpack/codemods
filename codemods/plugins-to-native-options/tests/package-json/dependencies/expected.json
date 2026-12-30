@@ -1,0 +1,7 @@
+{
+  "name": "app",
+  "dependencies": {
+    "typescript": "^5.9.0",
+    "webpack": "^5.114.5"
+  }
+}
