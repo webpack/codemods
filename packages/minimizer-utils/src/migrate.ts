@@ -5,6 +5,7 @@ import {
   collectModuleBindings,
   findPair,
   keyName,
+  lineIndent,
   namedChildren,
 } from "@webpack/codemod-utils";
 
@@ -22,24 +23,56 @@ export interface MinimizerMigration {
   dependencies: Record<string, string>;
 }
 
-// `new Plugin(…)` whose options can all be read and carried over.
+// `new Plugin(…)` whose options can all be carried over.
 interface PluginCall {
   node: SgNode<Js>;
+  // The literal options, if any.
   options: SgNode<Js> | null;
+  // Options kept elsewhere: `new Plugin(options)`.
+  reference: SgNode<Js> | null;
 }
 
-function readCall(node: SgNode<Js>): PluginCall | null {
-  const args = node.field("arguments");
-  const values = args ? namedChildren(args).filter((child) => !child.is("comment")) : [];
-  if (!values.length) return { node, options: null };
-  const [options] = values;
-  if (values.length > 1 || !options.is("object")) return null;
-  const isSupported = namedChildren(options).every((child) => {
+const REFERENCE_KINDS = ["identifier", "member_expression", "call_expression"];
+
+// Whether an object only has options the new package shares, as far as it shows.
+function hasSharedOptions(object: SgNode<Js>, acceptsSpread: boolean): boolean {
+  return namedChildren(object).every((child) => {
     if (child.is("comment")) return true;
+    if (child.is("spread_element")) return acceptsSpread;
     if (child.is("shorthand_property_identifier")) return SHARED_OPTIONS.includes(child.text());
     return child.is("pair") && SHARED_OPTIONS.includes(keyName(child) ?? "");
   });
-  return isSupported ? { node, options } : null;
+}
+
+// The objects assigned to a variable where the file declares it.
+function declaredObjects(reference: SgNode<Js>): SgNode<Js>[] {
+  return reference
+    .getRoot()
+    .root()
+    .findAll({ rule: { kind: "variable_declarator" } })
+    .filter((declarator) => declarator.field("name")?.text() === reference.text())
+    .map((declarator) => declarator.field("value"))
+    .filter((value): value is SgNode<Js, "object"> => !!value?.is("object"));
+}
+
+function readCall(node: SgNode<Js>, acceptsUnknown: boolean): PluginCall | null {
+  const args = node.field("arguments");
+  const values = args ? namedChildren(args).filter((child) => !child.is("comment")) : [];
+  if (!values.length) return { node, options: null, reference: null };
+  const [value] = values;
+  if (values.length > 1) return null;
+  if (value.is("object")) {
+    const spreads = namedChildren(value)
+      .filter((child) => child.is("spread_element"))
+      .flatMap((spread) => namedChildren(spread));
+    const isSupported =
+      hasSharedOptions(value, acceptsUnknown) &&
+      spreads.flatMap(declaredObjects).every((object) => hasSharedOptions(object, true));
+    return isSupported ? { node, options: value, reference: null } : null;
+  }
+  if (!acceptsUnknown || !REFERENCE_KINDS.some((kind) => value.kind() === kind)) return null;
+  const isSupported = declaredObjects(value).every((object) => hasSharedOptions(object, true));
+  return isSupported ? { node, options: null, reference: value } : null;
 }
 
 function hasOption(options: SgNode<Js>, name: string): boolean {
@@ -62,6 +95,19 @@ function usesOwnFunctions(options: SgNode<Js>, name: string): boolean {
   return functions.every(
     (node) => node.is("member_expression") && node.field("object")?.text() === name,
   );
+}
+
+// Put properties before the others, so that a spread after them can override
+// them. `insertIntoObject` puts them last in that case.
+function insertFirst(editor: ConfigEditor, object: SgNode<Js>, properties: string[]): void {
+  const position = object.range().start.index + 1;
+  const first = namedChildren(object)[0];
+  const isMultiline = editor.source.slice(position, first.range().start.index).includes("\n");
+  const separator = isMultiline
+    ? `${editor.eol}${lineIndent(editor.source, first.range().start.index)}`
+    : " ";
+  const insertedText = properties.map((property) => `${separator}${property},`).join("");
+  editor.addEdit({ startPos: position, endPos: position, insertedText });
 }
 
 // Rewrite a file's uses of the plugin, or return null and leave them alone when
@@ -94,7 +140,8 @@ export function migrateMinimizer(
     const parent = use.parent();
     const property = parent?.is("member_expression") ? parent.field("property") : null;
     if (parent?.is("new_expression")) {
-      const call = readCall(parent);
+      // Options out of sight could hold a function the new package calls differently.
+      const call = readCall(parent, definition.keepsCustomFunctions);
       if (!call) return null;
       if (call.options && !definition.keepsCustomFunctions && !usesOwnFunctions(call.options, name)) {
         return null;
@@ -121,7 +168,7 @@ export function migrateMinimizer(
     if (renamed && renamed !== property.text()) editor.replace(property, renamed);
   }
   const used = new Set(functions.map((property) => property.text()));
-  for (const { node, options } of calls) {
+  for (const { node, options, reference } of calls) {
     const added: string[] = [];
     if (!options || !hasOption(options, "test")) added.push(`test: ${definition.test}`);
     if (!options || !hasOption(options, "minify")) {
@@ -130,7 +177,15 @@ export function migrateMinimizer(
     }
     if (!added.length) continue;
     const args = node.field("arguments");
-    if (options) editor.insertIntoObject(options, () => added);
+    if (reference) {
+      // The defaults go first, for the project's options to override them.
+      const { start } = reference.range();
+      const defaults = `{ ${added.join(", ")}, ...`;
+      editor.addEdit({ startPos: start.index, endPos: start.index, insertedText: defaults });
+      editor.insertAfter(reference, " }");
+    } else if (options && namedChildren(options).some((child) => child.is("spread_element"))) {
+      insertFirst(editor, options, added);
+    } else if (options) editor.insertIntoObject(options, () => added);
     else if (args) editor.replace(args, `({ ${added.join(", ")} })`);
     else editor.insertAfter(node, `({ ${added.join(", ")} })`);
   }

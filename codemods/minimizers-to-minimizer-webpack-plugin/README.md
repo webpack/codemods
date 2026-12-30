@@ -93,7 +93,8 @@ Run your package manager's install command afterwards.
 - Files using webpack 4 options of `terser-webpack-plugin` (`cache`, `chunkFilter`, `sourceMap`, `warningsFilter`). Move them to webpack 5 first.
 - Uses of `css-minimizer-webpack-plugin` with `warningsFilter` or `parcelCssMinify`, which the new package doesn't have.
 - Uses of `html-minimizer-webpack-plugin` with your own minify function. The new package calls it with `(input, sourceMap, options)` instead of `(input, options)`.
-- Uses of either plugin in a form the codemod can't follow, such as options held in a variable.
+- Uses of `html-minimizer-webpack-plugin` with options held in a variable, which could contain such a function. For the CSS plugin, they are spread after the new defaults.
+- Uses of either plugin in a form the codemod can't follow, such as passing the plugin to a function.
 - Paths inside the packages, such as `terser-webpack-plugin/package.json`, and their names in other strings, such as `jest.mock("terser-webpack-plugin")`.
 
 ## Using webpack's own minifiers

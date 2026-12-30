@@ -173,6 +173,6 @@ minimizer: ["...", new CssMinimizerPlugin({ minify: CssMinimizerPlugin.lightning
 minimizer: ["...", new MinimizerPlugin({ test: /\.css(\?.*)?$/i, minify: MinimizerPlugin.lightningCssMinify })],
 ```
 
-The original plugin stays only when `minimizer-webpack-plugin` has no equivalent (`warningsFilter`, `parcelCssMinify`), or when the codemod can't follow its use, such as options held in a variable.
+The original plugin stays only when `minimizer-webpack-plugin` has no equivalent (`warningsFilter`, `parcelCssMinify`), or when the codemod can't follow its use, such as passing the plugin to a function. Options held in a variable are spread after the new defaults, so they still take precedence.
 
 In `package.json`, the codemod removes `css-minimizer-webpack-plugin`, or replaces it with `minimizer-webpack-plugin` when a configuration needs it. It also adds `cssnano` and `postcss` when they are still used, because the new package doesn't install them. The old package stays when a file, a script, or another field of `package.json` still names it.
