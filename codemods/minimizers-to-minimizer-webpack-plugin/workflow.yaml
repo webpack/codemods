@@ -9,7 +9,7 @@ nodes:
     runtime:
       type: direct
     steps:
-      - name: Replace the Terser, CSS and HTML minimizer plugins with minimizer-webpack-plugin
+      - name: Replace the Terser, CSS, HTML and image minimizer plugins with minimizer-webpack-plugin
         js-ast-grep:
           js_file: src/workflow.ts
           base_path: .

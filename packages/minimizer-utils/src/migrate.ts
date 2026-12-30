@@ -7,6 +7,7 @@ import {
   keyName,
   lineIndent,
   namedChildren,
+  pairsOf,
 } from "@webpack/codemod-utils";
 
 import { MINIMIZER_PACKAGE, NEW_NAME, findNames, findRequests, replaceRequest } from "./bindings";
@@ -76,16 +77,60 @@ function usesOwnFunctions(options: SgNode<Js>, name: string): boolean {
   );
 }
 
+// Whether every value is `{ implementation: Plugin.someMinify, options }`.
+function hasOwnDescriptors(value: SgNode<Js>, name: string): boolean {
+  const descriptors = value.is("array")
+    ? namedChildren(value).filter((child) => !child.is("comment"))
+    : [value];
+  return descriptors.every((descriptor) => {
+    if (!descriptor.is("object")) return false;
+    const implementation = findPair(descriptor, "implementation")?.field("value");
+    if (!implementation?.is("member_expression")) return false;
+    if (implementation.field("object")?.text() !== name) return false;
+    return namedChildren(descriptor).every((child) => {
+      if (child.is("comment")) return true;
+      const key = child.is("pair") ? keyName(child) : child.text();
+      return key === "implementation" || key === "options";
+    });
+  });
+}
+
+// Options with another shape: each one has to be a known one, written in place.
+function readReshapedOptions(
+  options: SgNode<Js>,
+  name: string,
+  { names, dropped, descriptors, filesOnly }: NonNullable<MinimizerDefinition["options"]>,
+): boolean {
+  const value = findPair(options, descriptors)?.field("value");
+  if (!value || !hasOwnDescriptors(value, name)) return false;
+  const skipsInlined = !!findPair(options, "loader")?.field("value")?.is("false");
+  const functions = value
+    .findAll({ rule: { kind: "member_expression" } })
+    .filter((node) => node.field("object")?.text() === name)
+    .map((node) => node.field("property")?.text() ?? "");
+  if (!skipsInlined && functions.some((minify) => filesOnly.includes(minify))) return false;
+  return namedChildren(options).every((child) => {
+    if (child.is("comment")) return true;
+    const key = child.is("pair") ? keyName(child) : null;
+    return key !== null && (names.has(key) || dropped.includes(key));
+  });
+}
+
 function readCall(
   node: SgNode<Js>,
   name: string,
-  keepsCustomFunctions: boolean,
+  definition: MinimizerDefinition,
 ): PluginCall | null {
+  const { keepsCustomFunctions } = definition;
   const args = node.field("arguments");
   const values = args ? namedChildren(args).filter((child) => !child.is("comment")) : [];
-  if (!values.length) return { node, options: null, reference: null };
   const [value] = values;
   if (values.length > 1) return null;
+  if (definition.options) {
+    const isSupported = value?.is("object") && readReshapedOptions(value, name, definition.options);
+    return isSupported ? { node, options: value, reference: null } : null;
+  }
+  if (!value) return { node, options: null, reference: null };
   const isSupported = (object: SgNode<Js>): boolean =>
     hasSharedOptions(object) && (keepsCustomFunctions || usesOwnFunctions(object, name));
   if (value.is("object")) {
@@ -114,7 +159,8 @@ function insertFirst(editor: ConfigEditor, object: SgNode<Js>, properties: strin
 }
 
 // Rewrite a file's uses of the plugin, or return null and leave them alone when
-// one can't be carried over. `loadedName` is what the file calls the new plugin
+// one can't be carried over. The caller finalizes the editor's removals.
+// `loadedName` is what the file calls the new plugin
 // if a previous migration already made it load it.
 export function migrateMinimizer(
   editor: ConfigEditor,
@@ -143,7 +189,7 @@ export function migrateMinimizer(
     const parent = use.parent();
     const property = parent?.is("member_expression") ? parent.field("property") : null;
     if (parent?.is("new_expression")) {
-      const call = readCall(parent, name, definition.keepsCustomFunctions);
+      const call = readCall(parent, name, definition);
       if (!call) return null;
       calls.push(call);
     } else if (property && definition.functions.has(property.text())) {
@@ -170,9 +216,16 @@ export function migrateMinimizer(
   for (const { node, options, reference } of calls) {
     const added: string[] = [];
     if (!options || !hasOption(options, "test")) added.push(`test: ${definition.test}`);
-    if (!options || !hasOption(options, "minify")) {
+    if (definition.minify && (!options || !hasOption(options, "minify"))) {
       added.push(`minify: ${newName}.${definition.minify}`);
       used.add(definition.minify);
+    }
+    for (const pair of options && definition.options ? pairsOf(options) : []) {
+      const key = pair.field("key");
+      const oldName = keyName(pair) ?? "";
+      const renamed = definition.options?.names.get(oldName);
+      if (!renamed) editor.markForRemoval(pair);
+      else if (key && renamed !== oldName) editor.replace(key, renamed);
     }
     if (!added.length) continue;
     const args = node.field("arguments");
