@@ -119,14 +119,26 @@ Rules written with `webpack-chain`, as in Vue CLI's `chainWebpack`, get `.set("t
 import text from "!!raw-loader!./file.txt";
 
 // After
-import text from "./file.txt.webpack[asset/source]!=!!!./file.txt";
+import text from "raw.webpack[asset/source]!=!!!./file.txt";
 ```
 
-Both ignore the loaders of your rules. If no rule matches the file, you can write `import text from "./file.txt" with { type: "text" }` instead.
+Both ignore the loaders of your rules. If no rule matches the file, you can write `import text from "./file.txt" with { type: "text" }` instead. In TypeScript, `declare module "!!raw-loader!*"` changes in the same way. Requests without the `!!` also ignore the rules after the codemod.
+
+### HTML pages
+
+webpack can't build a page from a file that a rule makes an asset. When the configuration has `html-webpack-plugin` or native HTML, `raw-loader` rules that match a page exclude it:
+
+```js
+{ test: /\.html$/, exclude: /[\\/]src[\\/]index\.html$/, type: "asset/source" }
+```
+
+To move the plugin to native HTML as well, run [`html-plugins-to-native-html`](../html-plugins-to-native-html).
 
 ## Check after running it
 
 - **`require("./image.png").default` becomes `undefined`.** The loaders exported an ES module by default, and asset modules export the value itself. Search your source files for these calls and remove `.default`. `import image from "./image.png"` keeps working.
+- `html-webpack-plugin` runs its own template engine on a template that no longer goes through `raw-loader`, so `<%= … %>` in it is evaluated instead of left as text.
+- `.vue`, `.mdx` and other files the codemod doesn't read can still have `raw-loader` requests. Search for them before installing.
 - Files without a `name` option get a shorter hash (20 characters instead of 32), so their URLs change once. So do names with a hash type or a digest such as `base62`.
 - Files without an extension no longer get `.bin`, and can't be inlined without a `mimetype`.
 - `[path]` can point outside the output folder for files outside webpack's `context`. The loaders replaced `..` with `_`.
@@ -135,12 +147,12 @@ Both ignore the loaders of your rules. If no rule matches the file, you can writ
 ## What is left untouched
 
 - Rules where another loader runs after the asset loader, such as `["@svgr/webpack", "url-loader"]`.
-- Rules that can match `.html` or `.ejs` files in a configuration using `html-webpack-plugin` or native HTML, which can't read a page as an asset. To move the plugin to native HTML, run [`html-plugins-to-native-html`](../html-plugins-to-native-html). If the pages are configured in another file, restore the loader for them.
+- `file-loader` and `url-loader` rules that can match `.html` or `.ejs` files in a configuration with HTML pages, and `raw-loader` rules when the path of the template can't be read, as in `template: paths.appHtml`. If the pages are configured in another file, exclude them from the migrated rule.
 - `[emoji]`, `postTransformPublicPath`, `mimetype: false`, encodings other than base64, and other fallback loaders, such as `responsive-loader`.
 - `outputPath` functions that look inside the name, because webpack passes it before filling in the placeholders, and `publicPath` functions that add something after it.
 - `generator` functions that use the MIME type when the `mimetype` option isn't set.
 - A `limit` that may not be a number in a way the codemod can't see, such as `getLimit()`.
 - Options that come from another file, or from a variable the file changes.
-- `webpack-chain` rules that use `.tap()`, don't have `.test()` in the same chain, or add loaders in several places.
-- Requests with `!!raw-loader!` in TypeScript files, whose types are declared by name, in `require()` without `.default`, and those with a query or a variable path.
+- `webpack-chain` rules that use `.tap()`, don't have `.test()` in the same chain, can match `.html` files, or add loaders in several places.
+- `raw-loader` requests with a variable path, or whose module is used both with and without `.default`, and `template: "!!raw-loader!./index.html"` in `html-webpack-plugin`, which `html-plugins-to-native-html` does replace.
 - Requests with `!!url-loader!` or `!!file-loader!`. They keep working. Those starting with `-!`, or without a prefix, don't work on files that also match a migrated rule: change them to `!!`.
