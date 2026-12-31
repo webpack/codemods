@@ -150,7 +150,7 @@ function readCall(
 function insertFirst(editor: ConfigEditor, object: SgNode<Js>, properties: string[]): void {
   const position = object.range().start.index + 1;
   const first = namedChildren(object)[0];
-  const isMultiline = editor.source.slice(position, first.range().start.index).includes("\n");
+  const isMultiline = first.range().start.line !== object.range().start.line;
   const separator = isMultiline
     ? `${editor.eol}${lineIndent(editor.source, first.range().start.index)}`
     : " ";

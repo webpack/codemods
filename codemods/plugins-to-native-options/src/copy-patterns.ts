@@ -207,12 +207,10 @@ function rewriteTransform(node: SgNode<Js>, rewriter: PatternRewriter): boolean 
     const name = node.field("name");
     const [first] = node.children();
     if (!name || !first || ["get", "set", "*"].includes(first.text())) return false;
-    const start = node.range().start.index;
-    const text = node.text();
-    const before = text.slice(0, name.range().start.index - start);
-    const after = text.slice(name.range().end.index - start);
-    if (before.includes("*")) return false;
-    rewriter.set("transform", `transform: { ${before}transformer${after}, cache: false }`);
+    // `async *transform() {}`
+    if (node.children().some((child) => child.text() === "*")) return false;
+    const transformer = node.commitEdits([name.replace("transformer")]);
+    rewriter.set("transform", `transform: { ${transformer}, cache: false }`);
     return true;
   }
   if (node.matches({ rule: FUNCTION })) {

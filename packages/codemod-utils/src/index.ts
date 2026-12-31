@@ -12,9 +12,11 @@ import {
   unquote,
 } from "./ast";
 import type { ModuleBinding } from "./imports";
+import { indexAt, lineStart } from "./positions";
 
 export * from "./ast";
 export * from "./imports";
+export * from "./positions";
 export * from "./syntax";
 
 // ---------- webpack config helpers ----------
@@ -180,7 +182,7 @@ export class ConfigEditor {
     let insertedText: string;
     if (hasSpread) {
       insertAt = properties[properties.length - 1].range().end.index;
-      const hasComma = this.source[insertAt] === ",";
+      const hasComma = this.source[indexAt(this.source, insertAt)] === ",";
       if (hasComma) insertAt += 1;
       insertedText = built
         .map((property) => (multiline ? `\n${indent}${property},` : ` ${property},`))
@@ -215,7 +217,8 @@ export class ConfigEditor {
         return !isInsideAny(range, this.editedRanges);
       });
     if (survivingReference) return;
-    let end = statementRange.end;
+    const index = indexAt(this.source, statementRange.end);
+    let end = index;
     if (this.source[end] === "\r") end += 1;
     if (this.source[end] === "\n") end += 1;
     // At the top of the file also swallow the blank line that separated it.
@@ -225,7 +228,12 @@ export class ConfigEditor {
     ) {
       end += 1;
     }
-    this.edits.push({ startPos: statementRange.start, endPos: end, insertedText: "" });
+    // Line breaks take one byte each.
+    this.edits.push({
+      startPos: statementRange.start,
+      endPos: statementRange.end + end - index,
+      insertedText: "",
+    });
   }
 
   commit(): string {
@@ -236,9 +244,9 @@ export class ConfigEditor {
     if (this.keepOpenTargets.has(parent.range().start.index) && children.length) {
       // New properties will be inserted after "{" — clear the content only.
       const first = children[0].range().start.index;
-      const lineStart = this.source.lastIndexOf("\n", first - 1) + 1;
+      const start = lineStart(this.source, first);
       this.removeText({
-        start: lineStart > parent.range().start.index ? lineStart : first,
+        start: start > parent.range().start.index ? start : first,
         end: parent.range().end.index - 1,
       });
     } else {

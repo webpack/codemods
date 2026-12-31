@@ -6,6 +6,7 @@ import {
   addImport,
   collectModuleBindings,
   lineIndent,
+  lineStart,
   namedChildren,
 } from "@webpack/codemod-utils";
 
@@ -188,12 +189,12 @@ export class HtmlPluginHooks {
         continue;
       }
 
-      const lineStart = this.editor.source.lastIndexOf("\n", statement.range().start.index - 1) + 1;
+      const start = lineStart(this.editor.source, statement.range().start.index);
       const indent = lineIndent(this.editor.source, statement.range().start.index);
 
       this.editor.addEdit({
-        startPos: lineStart,
-        endPos: lineStart,
+        startPos: start,
+        endPos: start,
         insertedText: `${indent}// Review: ${review}\n`,
       });
     }

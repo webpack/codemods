@@ -1,5 +1,7 @@
 import type Html from "@codemod.com/jssg-types/langs/html";
 import type { SgRoot } from "@codemod.com/jssg-types/main";
+import { endPosition, lineStart, textBetween } from "@webpack/codemod-utils";
+
 import { normalizeFilename, scriptsForTemplate } from "./migration-state";
 
 function attributeValue(text: string): string {
@@ -66,17 +68,17 @@ export function addTemplateScripts(root: SgRoot<Html>, scripts: string[]): strin
       tag.children().some((child) => child.is("tag_name") && child.text().toLowerCase() === name),
     );
   const closing = closingTag("head") ?? closingTag("body");
-  let position = source.length;
+  let position = endPosition(source);
   let text = `${source.endsWith("\n") || !source ? "" : eol}${tags.join(eol)}${eol}`;
 
   if (closing) {
     position = closing.range().start.index;
 
-    const lineStart = source.lastIndexOf("\n", position - 1) + 1;
-    const indent = source.slice(lineStart, position);
+    const start = lineStart(source, position);
+    const indent = textBetween(source, start, position);
 
     if (/^[ \t]*$/.test(indent)) {
-      position = lineStart;
+      position = start;
       text = tags.map((tag) => `${indent}  ${tag}${eol}`).join("");
     } else {
       text = tags.join("");
