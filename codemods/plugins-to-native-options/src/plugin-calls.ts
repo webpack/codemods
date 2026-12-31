@@ -110,14 +110,18 @@ export function newPluginRule(reference: Rule<Js>): Rule<Js> {
   };
 }
 
-// The options passed to a plugin, by name. Null when they can't all be read:
-// not an object literal, or holding spreads, shorthands, methods, computed keys.
+// The options passed to a plugin, by name. Null when they can't all be read.
 export function readOptions(args: SgNode<Js> | null): Map<string, SgNode<Js>> | null {
-  const options = new Map<string, SgNode<Js>>();
   const values = args ? membersOf(args) : [];
-  if (!values.length) return options;
-  const literal = unwrapExpression(values[0]);
-  if (values.length > 1 || !literal.is("object")) return null;
+  if (!values.length) return new Map();
+  return values.length > 1 ? null : readObject(unwrapExpression(values[0]));
+}
+
+// The values of an object by name. Null when it isn't a literal, or holds
+// spreads, shorthands, methods or computed keys.
+export function readObject(literal: SgNode<Js>): Map<string, SgNode<Js>> | null {
+  if (!literal.is("object")) return null;
+  const options = new Map<string, SgNode<Js>>();
   for (const member of membersOf(literal)) {
     const value = member.is("pair") ? member.field("value") : null;
     const name = keyName(member);
