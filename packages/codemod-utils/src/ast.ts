@@ -1,6 +1,8 @@
 import type Js from "@codemod.com/jssg-types/langs/javascript";
 import type { SgNode } from "@codemod.com/jssg-types/main";
 
+import { lineStart, textBetween } from "./positions";
+
 export interface Range {
   start: number;
   end: number;
@@ -32,11 +34,10 @@ export function findPair(objectNode: SgNode<Js>, name: string): SgNode<Js> | und
   return pairsOf(objectNode).find((pair) => keyName(pair) === name);
 }
 
-// Whitespace at the start of the line containing `index`.
-export function lineIndent(source: string, index: number): string {
-  const lineStart = source.lastIndexOf("\n", index - 1) + 1;
-  const match = /^[ \t]*/.exec(source.slice(lineStart, index));
-  return match ? match[0] : "";
+// Whitespace at the start of the line containing a node's position.
+export function lineIndent(source: string, position: number): string {
+  const line = textBetween(source, lineStart(source, position), position);
+  return line.slice(0, line.length - line.trimStart().length);
 }
 
 export function isInsideAny(range: Range, ranges: Range[]): boolean {

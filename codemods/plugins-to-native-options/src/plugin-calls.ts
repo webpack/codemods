@@ -5,6 +5,7 @@ import {
   type ModuleBinding,
   keyName,
   lineIndent,
+  lineStart,
   namedChildren,
   unwrapFilterCall,
 } from "@webpack/codemod-utils";
@@ -185,9 +186,8 @@ export function withComment(property: string, comment: string | null, indent: st
 // Indentation of the object's properties, or null when it is on a single line.
 export function propertyIndent(editor: ConfigEditor, pair: SgNode<Js>): string | null {
   const start = pair.range().start.index;
-  const lineStart = editor.source.lastIndexOf("\n", start - 1) + 1;
   const indent = lineIndent(editor.source, start);
-  return lineStart + indent.length === start ? indent : null;
+  return lineStart(editor.source, start) + indent.length === start ? indent : null;
 }
 
 // Take the plugin calls out of the pair's list and put the native property in
