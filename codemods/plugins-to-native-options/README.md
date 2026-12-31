@@ -6,9 +6,12 @@ Replaces the plugins and loaders that webpack now covers with its built-in optio
 | ------------------------------------------------------------------------------------------ | ------------------------------ | ----------- |
 | `mini-css-extract-plugin`, `style-loader`, `css-loader`, `css-minimizer-webpack-plugin`    | Native CSS                     | [`@webpack/css-plugins-to-native-css`](../css-plugins-to-native-css) |
 | `html-webpack-plugin`, `html-loader` and companion plugins                                 | Native HTML                    | [`@webpack/html-plugins-to-native-html`](../html-plugins-to-native-html) |
+| `file-loader`, `url-loader`, `raw-loader`                                                  | Asset modules                  | [`@webpack/loaders-to-asset-modules`](../loaders-to-asset-modules) |
+| `terser-webpack-plugin` and the other minimizer plugins                                    | `minimizer-webpack-plugin`     | [`@webpack/minimizers-to-minimizer-webpack-plugin`](../minimizers-to-minimizer-webpack-plugin) |
 | `webpack-node-externals`                                                                   | `externalsPresets.nodeModules` | This codemod |
 | `tsconfig-paths-webpack-plugin`                                                            | `resolve.tsconfig`             | This codemod |
 | `copy-webpack-plugin`                                                                      | `output.copy`                  | This codemod |
+| `clean-webpack-plugin`                                                                     | `output.clean`                 | This codemod |
 
 > Requires **webpack >= 5.112.0**, because of the native HTML migration. The codemod updates webpack 5 in `package.json` for you.
 
@@ -54,15 +57,17 @@ module.exports = {
 };
 ```
 
-## CSS and HTML
+## The other codemods
 
-The CSS and HTML codemods run first, as steps of this workflow, in their latest published version. Their READMEs describe what they migrate and what to review. To migrate only CSS or only HTML, run that codemod on its own.
+The CSS, HTML, asset modules and minimizers codemods run first, in that order, as steps of this workflow and in their latest published version. Their READMEs describe what they migrate and what to review. To run only one of those migrations, use that codemod on its own.
+
+The asset modules step also changes your source files, not only the configuration: loader requests such as `!!raw-loader!./file.txt`, and `require("./image.png").default`.
 
 The CSS step removes `mini-css-extract-plugin`, `style-loader` and `css-loader` from every `package.json`, even when something else still uses them. Check that before committing if you use Storybook or similar tools.
 
 ## What it does
 
-This section covers the three plugins this codemod migrates itself.
+This section covers the four plugins this codemod migrates itself.
 
 - Replaces the plugin call and keeps any other `externals` entry or resolver plugin.
 - Removes the `require`/`import` once it is unused.
@@ -159,3 +164,38 @@ Left untouched, together with the other patterns of the same call:
 - Other `globOptions`, such as `deep` or `gitignore`.
 - Conditional calls and several instances in the same `plugins`.
 - Configurations where object spread could bring its own `output` or `plugins`.
+
+### `clean-webpack-plugin`
+
+```js
+// Before
+plugins: [new CleanWebpackPlugin({ cleanOnceBeforeBuildPatterns: ["**/*", "!static/**"] })],
+
+// After
+output: { clean: { keep: "static/" } },
+```
+
+| Option                                                        | Migration                                                                                  |
+| ------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| No options                                                    | `clean: true`                                                                              |
+| `cleanOnceBeforeBuildPatterns` that removes everything        | `clean: true`, with the patterns starting with `!` as `keep`                               |
+| `dry: true`                                                   | `clean: { dry: true }`                                                                     |
+| `dangerouslyAllowCleanPatternsOutsideProject: true`           | Dropped, or `dry: true` when `dry` isn't set, which is what the plugin does                |
+| `cleanStaleWebpackAssets`, `protectWebpackAssets`, `verbose`  | Dropped                                                                                    |
+
+Conditional calls are migrated too: `isProd && new CleanWebpackPlugin()` becomes `clean: Boolean(isProd)`. So is the form before version 2, `new CleanWebpackPlugin(["dist"], { exclude: ["dll"] })`, when the path is the configuration's `output.path`.
+
+Review these differences after migrating:
+
+- webpack never removes files or folders whose name starts with a dot.
+- webpack keeps everything a pattern excludes. The plugin still removed some of it together with its folder, for example with `!a/b/**` or `!static/**/*`.
+- With `webpack-dev-server`, webpack cleans the output in memory. The plugin emptied the folder on disk.
+- In watch mode, webpack removes the assets a rebuild no longer emits, even if the plugin had `cleanStaleWebpackAssets: false`.
+
+Left untouched:
+
+- `cleanOnceBeforeBuildPatterns` that only removes some files, such as `["js/*"]`, is empty, or excludes files with other globs, such as `!{a,b}/**`.
+- `cleanAfterEveryBuildPatterns` that removes files.
+- Options that aren't literal.
+- Several instances in the same `plugins`.
+- Configurations that already set `output.clean`, or where object spread could bring its own `output`.

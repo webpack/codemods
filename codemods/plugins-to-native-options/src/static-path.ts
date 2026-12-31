@@ -56,3 +56,14 @@ export function readStaticPath(node: SgNode<Js>): StaticPath | null {
   }
   return { root: folder.text(), path: segments.join("/") };
 }
+
+// A path relative to `output.path`, or null when that isn't known.
+export function relativeToOutput(target: StaticPath, output: StaticPath | null): string | null {
+  if (target.root === "") return target.path.startsWith("/") ? null : normalizePath(target.path);
+  if (output?.root !== target.root) return null;
+  const path = normalizePath(target.path);
+  const folder = normalizePath(`${output.path}/`);
+  if (path === null || folder === null) return null;
+  if (`${path}/` === folder || path === folder) return "";
+  return path.startsWith(folder) ? path.slice(folder.length) : null;
+}

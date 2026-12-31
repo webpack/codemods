@@ -15,7 +15,13 @@ nodes:
       - name: Migrate HTML plugins and loaders to native HTML
         codemod:
           source: "@webpack/html-plugins-to-native-html"
-      - name: Replace webpack-node-externals, tsconfig-paths-webpack-plugin, and copy-webpack-plugin with built-in options
+      - name: Migrate file-loader, url-loader, and raw-loader to asset modules
+        codemod:
+          source: "@webpack/loaders-to-asset-modules"
+      - name: Migrate the remaining minimizer plugins to minimizer-webpack-plugin
+        codemod:
+          source: "@webpack/minimizers-to-minimizer-webpack-plugin"
+      - name: Replace webpack-node-externals, tsconfig-paths-webpack-plugin, copy-webpack-plugin, and clean-webpack-plugin with built-in options
         js-ast-grep:
           js_file: src/workflow.ts
           base_path: .

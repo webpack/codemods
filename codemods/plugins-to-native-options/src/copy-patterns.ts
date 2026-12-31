@@ -10,7 +10,7 @@ import {
   propertyIndent,
   unwrapExpression,
 } from "./plugin-calls";
-import { type StaticPath, normalizePath, readStaticPath } from "./static-path";
+import { type StaticPath, readStaticPath, relativeToOutput } from "./static-path";
 
 export interface CopyPatterns {
   // Source of the array for `output.copy`.
@@ -39,17 +39,6 @@ function kindOfTo(to: string): "dir" | "file" | "template" {
   if (to.includes("[")) return "template";
   const base = to.slice(to.lastIndexOf("/") + 1);
   return base.lastIndexOf(".") > 0 ? "file" : "dir";
-}
-
-// `to` relative to `output.path`, or null when that isn't known.
-function relativeToOutput(to: StaticPath, output: StaticPath | null): string | null {
-  if (to.root === "") return to.path.startsWith("/") ? null : normalizePath(to.path);
-  if (output?.root !== to.root) return null;
-  const path = normalizePath(to.path);
-  const folder = normalizePath(`${output.path}/`);
-  if (path === null || folder === null) return null;
-  if (`${path}/` === folder || path === folder) return "";
-  return path.startsWith(folder) ? path.slice(folder.length) : null;
 }
 
 // One pattern being rewritten: `set` and `drop` report what changes in it.

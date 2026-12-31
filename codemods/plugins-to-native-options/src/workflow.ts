@@ -3,8 +3,8 @@ import type { Rule, SgNode, SgRoot } from "@codemod.com/jssg-types/main";
 import { parse } from "codemod:ast-grep";
 import { ConfigEditor, type ModuleBinding } from "@webpack/codemod-utils";
 
-import { copyMigration } from "./copy";
 import { nodeExternalsMigration } from "./node-externals";
+import { outputMigrations } from "./output";
 import { tsconfigPathsMigration } from "./tsconfig-paths";
 import { recordUsage } from "./usage-state";
 
@@ -49,7 +49,7 @@ export default async function transform(root: SgRoot<Js>): Promise<string | null
   const migrations = [
     nodeExternalsMigration(editor),
     tsconfigPathsMigration(editor),
-    copyMigration(editor),
+    ...outputMigrations(editor),
   ];
   const applied = migrations.filter((migration) => migration.run());
 
