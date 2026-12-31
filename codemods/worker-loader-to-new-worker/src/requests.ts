@@ -4,10 +4,11 @@ import { type ConfigEditor, namedChildren, rangeOf, staticString } from "@webpac
 
 import { attempt, fail } from "./problem";
 import type { WorkerRule } from "./rules";
-import { LOADER } from "./rules";
+import { CONSTRUCTORS, LOADER } from "./rules";
 import { normalize } from "./state";
 
 const GLOBALS = ["Worker", "SharedWorker", "URL"];
+const REVIEW = "Review: the worker is now a separate file, which has to have the same origin as the page";
 // Comments that only make sense above the import.
 const DIRECTIVES = ["eslint-disable-next-line", "@ts-ignore", "@ts-expect-error"];
 
@@ -17,6 +18,7 @@ export interface WorkerRequest {
   text: string;
   // The file, from the root of the project when the request is relative.
   path: string;
+  isRelative: boolean;
   // Whether it names the loader: `worker-loader!./worker.js`.
   isInline: boolean;
   // Why it can't be migrated, if it can't.
@@ -25,10 +27,13 @@ export interface WorkerRequest {
   isInModule: boolean;
 }
 
+// How the loader made the worker.
+type Settings = Omit<WorkerRule, "test" | "exclude" | "folders">;
+
 interface FoundRequest {
   request: WorkerRequest;
   // Writes `new Worker(new URL(…))` where the code creates the worker.
-  migrate: (editor: ConfigEditor, rule: WorkerRule | undefined) => void;
+  migrate: (editor: ConfigEditor, rule: Settings | undefined) => void;
 }
 
 interface Binding {
@@ -51,17 +56,48 @@ function pathOf(file: string, filename: string): string {
   return joinPath(path.slice(0, path.lastIndexOf("/") + 1), file);
 }
 
-// The file of a request, and whether only this loader is in it. Null when the
-// rules of the configuration don't apply to it.
-function readRequest(text: string): { file: string; isInline: boolean; isAlone: boolean } | null {
-  const [file, ...loaders] = text.split("!").reverse();
+interface ReadRequest {
+  file: string;
+  isInline: boolean;
+  // What `new URL()` takes: the file, with the other loaders of the request.
+  specifier: string;
+  // The options in the request.
+  query: string;
+  isLast: boolean;
+}
+
+// Null when the rules of the configuration don't apply to the file.
+function readRequest(text: string): ReadRequest | null {
   const isInline = text.includes(LOADER);
-  if (!isInline && (text.startsWith("!!") || text.startsWith("-!"))) return null;
-  // `!!loader!./file` starts with empty parts.
-  const [loader, ...others] = loaders.filter((part) => part && part !== "-");
-  const [name, query = ""] = (loader ?? LOADER).split("?");
-  const isAlone = !others.length && name === LOADER && (!query || query.startsWith("esModule="));
-  return { file, isInline, isAlone };
+  const prefix = ["!!", "-!", "!"].find((start) => text.startsWith(start)) ?? "";
+  if (!isInline && prefix.length > 1) return null;
+  const [first, ...rest] = text.slice(prefix.length).split("!");
+  const file = rest.at(-1) ?? first;
+  const [name, query = ""] = first.split("?");
+  // Loaders run from last to first, and this one makes the module.
+  const isLast = isInline ? name === LOADER && !rest.join("!").includes(LOADER) : !rest.length;
+  const specifier = isInline && rest.length > 1 ? prefix + rest.join("!") : file;
+  return { file, isInline, specifier, query: isInline ? query : "", isLast };
+}
+
+// The options in a request: `?inline=no-fallback&filename=worker.js`.
+function readQuery(query: string): Pick<WorkerRule, "constructorName" | "isInlined" | "isEsModule"> {
+  const options = new Map(
+    query.split("&").filter(Boolean).map((part) => {
+      const [name, value = "true"] = part.split("=");
+      return [name, value];
+    }),
+  );
+  const known = ["chunkFilename", "esModule", "fallback", "filename", "inline", "name", "publicPath", "worker"];
+  const constructorName = options.get("worker") ?? "Worker";
+  if (![...options.keys()].every((name) => known.includes(name)) || !CONSTRUCTORS.includes(constructorName)) {
+    fail("the request has options the codemod can't read");
+  }
+  return {
+    constructorName,
+    isInlined: (options.get("inline") ?? "false") !== "false",
+    isEsModule: options.get("esModule") !== "false",
+  };
 }
 
 function identifiersNamed(rootNode: SgNode<Js>, name: string): SgNode<Js>[] {
@@ -107,15 +143,16 @@ function exportedNameOf(statement: SgNode<Js>): string {
   return specifier.field("alias")?.text() ?? "default";
 }
 
-// A function that creates the worker, as the loader exported.
-function factory(name: string, created: string, isTypeScript: boolean): string {
-  const start = name === "default" ? "export default " : "";
-  const body = `{\n  return ${created};\n}`;
-  if (!isTypeScript) return `${start}function ${start ? "" : name}() ${body}`;
-  // TypeScript only takes `new` with a function that has this type.
-  const type = created.slice("new ".length, created.indexOf("("));
-  const value = `function () ${body} as unknown as new () => ${type}`;
-  return start ? `${start}(${value});` : `const ${name} = ${value};`;
+// A function that creates the worker, as the loader exported. TypeScript only
+// takes `new` with a function that has this type.
+function factory(created: string, { constructorName }: Settings, isTypeScript: boolean): string {
+  const code = `function () { return ${created}; }`;
+  return isTypeScript ? `${code} as unknown as new () => ${constructorName}` : code;
+}
+
+function namedFactory(name: string, created: string, settings: Settings, isTypeScript: boolean): string {
+  if (isTypeScript) return `const ${name} = ${factory(created, settings, isTypeScript)};`;
+  return `function ${name}() {\n  return ${created};\n}`;
 }
 
 // The only name the statement declares, for the default export of the file.
@@ -176,12 +213,19 @@ function hidesGlobals(rootNode: SgNode<Js>, bindings: Binding[]): boolean {
   });
 }
 
-function newWorker(request: SgNode<Js>, rule: WorkerRule | undefined): string {
+function newWorker(request: SgNode<Js>, settings: Settings): string {
   const quote = request.text()[0];
-  const { file } = readRequest(staticString(request) ?? "") ?? { file: "" };
-  const options = rule?.constructorOptions ? `, ${rule.constructorOptions}` : "";
-  const url = `new URL(${quote}${file}${quote}, import.meta.url)`;
-  return `new ${rule?.constructorName ?? "Worker"}(${url}${options})`;
+  const { specifier } = readRequest(staticString(request) ?? "") ?? { specifier: "" };
+  // Every worker would share the chunk that webpack names after `name`.
+  const file = specifier.split("/").at(-1)?.split(".")[0];
+  const hasName = settings.constructorOptions?.includes("name:");
+  const comments = [
+    ...(settings.isInlined ? [`/* ${REVIEW} */ `] : []),
+    ...(hasName ? [`/* webpackChunkName: "${file}" */ `] : []),
+  ].join("");
+  const options = settings.constructorOptions ? `, ${settings.constructorOptions}` : "";
+  const url = `new URL(${quote}${specifier}${quote}, import.meta.url)`;
+  return `new ${settings.constructorName}(${comments}${url}${options})`;
 }
 
 function removeDirective(editor: ConfigEditor, statement: SgNode<Js>): void {
@@ -191,66 +235,104 @@ function removeDirective(editor: ConfigEditor, statement: SgNode<Js>): void {
   editor.removeText({ start: rangeOf(comment).start, end: rangeOf(statement).start });
 }
 
+// A name for the function that nothing in the file has.
+function freeName(name: string, rootNode: SgNode<Js>): string {
+  if (!GLOBALS.includes(name)) return name;
+  const free = `Create${name}`;
+  if (identifiersNamed(rootNode, free).length) fail(`the file already has a \`${free}\``);
+  return free;
+}
+
+function rename(editor: ConfigEditor, use: SgNode<Js>, name: string): void {
+  const parent = use.parent();
+  if (use.is("shorthand_property_identifier")) editor.replace(use, `${use.text()}: ${name}`);
+  else if (parent?.is("export_specifier") && !parent.field("alias")) {
+    editor.replace(use, `${name} as ${use.text()}`);
+  } else editor.replace(use, name);
+}
+
 // How to migrate the uses of a worker. Fails when some have no equivalent.
 function migrationOf(
   node: SgNode<Js>,
   binding: Binding | null,
   rootNode: SgNode<Js>,
   isTypeScript: boolean,
-): FoundRequest["migrate"] {
+): (editor: ConfigEditor, settings: Settings) => void {
   const parent = node.parent();
   if (parent?.is("export_statement")) {
-    const name = exportedNameOf(parent);
-    if (GLOBALS.includes(name)) fail(`it is exported as \`${name}\``);
-    return (editor, rule) => {
-      const created = newWorker(node, rule);
-      const code = factory(name, created, isTypeScript);
-      if (name === "default") return editor.replace(parent, code);
-      const type = isTypeScript
-        ? `\nexport type ${name} = ${rule?.constructorName ?? "Worker"};`
-        : "";
-      editor.replace(parent, `export ${code}${type}`);
-    };
-  }
-  if (!binding) {
-    // `new (require("./worker.js"))()`
-    const call = parent?.parent();
-    if (call?.field("function")?.is("import")) fail("it is loaded with `import()`");
-    const created = call?.is("call_expression") ? newExpressionOf(call) : null;
-    if (!created) return fail("the code doesn't only take the worker from it");
-    return (editor, rule) => editor.replace(created, newWorker(node, rule));
-  }
-  const { name, statement } = binding;
-  const isDeclaration = (use: SgNode<Js>): boolean =>
-    use.ancestors().some((ancestor) => ancestor.id() === statement.id());
-  const uses = identifiersNamed(rootNode, name).filter((use) => !isDeclaration(use));
-  const isShadowed = uses.some(
-    (use) => use.parent()?.is("variable_declarator") && use.parent()?.field("name")?.id() === use.id(),
-  );
-  if (isShadowed) fail(`\`${name}\` is declared more than once`);
-  if (uses.every((use) => isType(use) || newExpressionOf(use))) {
-    return (editor, rule) => {
-      for (const use of uses) {
-        const created = isType(use) ? null : newExpressionOf(use);
-        if (created) editor.replace(created, newWorker(node, rule));
-        else editor.replace(use, rule?.constructorName ?? "Worker");
+    const exported = exportedNameOf(parent);
+    const name = exported === "default" ? exported : freeName(exported, rootNode);
+    return (editor, settings) => {
+      const created = newWorker(node, settings);
+      if (name === "default") {
+        const code = factory(created, settings, isTypeScript);
+        return editor.replace(parent, `export default ${isTypeScript ? `(${code});` : code}`);
       }
-      removeDirective(editor, statement);
-      editor.removeBindingIfUnused(binding);
+      const code = namedFactory(name, created, settings, isTypeScript);
+      const lines = name === exported ? [`export ${code}`] : [code, `export { ${name} as ${exported} };`];
+      if (isTypeScript && name === exported) {
+        lines.push(`export type ${name} = ${settings.constructorName};`);
+      }
+      editor.replace(parent, lines.join("\n"));
     };
   }
-  // The code also passes it around. The loader exported a function as well.
-  const isDefaultRead = uses.some((use) => withDefault(use).id() !== use.id());
-  if (isDefaultRead) fail("the code passes the worker around");
-  if (GLOBALS.includes(name)) {
-    fail(`the code passes the worker around with the name \`${name}\`: use another one`);
-  }
-  return (editor, rule) => {
-    for (const use of uses.filter(isType)) {
-      editor.replace(use, rule?.constructorName ?? "Worker");
+
+  if (binding) {
+    const { name, statement } = binding;
+    const isDeclaration = (use: SgNode<Js>): boolean =>
+      use.ancestors().some((ancestor) => ancestor.id() === statement.id());
+    const uses = identifiersNamed(rootNode, name).filter((use) => !isDeclaration(use));
+    const isShadowed = uses.some(
+      (use) => use.parent()?.is("variable_declarator") && use.parent()?.field("name")?.id() === use.id(),
+    );
+    if (isShadowed) fail(`\`${name}\` is declared more than once`);
+    if (uses.every((use) => isType(use) || newExpressionOf(use))) {
+      return (editor, settings) => {
+        for (const use of uses) {
+          const created = isType(use) ? null : newExpressionOf(use);
+          editor.replace(created ?? use, created ? newWorker(node, settings) : settings.constructorName);
+        }
+        removeDirective(editor, statement);
+        editor.removeBindingIfUnused(binding);
+      };
     }
-    removeDirective(editor, statement);
-    editor.replace(statement, factory(name, newWorker(node, rule), isTypeScript));
+    // The code also passes it around. The loader exported a function as well.
+    if (uses.every((use) => withDefault(use).id() === use.id())) {
+      const free = freeName(name, rootNode);
+      return (editor, settings) => {
+        for (const use of uses) {
+          if (isType(use)) editor.replace(use, settings.constructorName);
+          else if (free !== name) rename(editor, use, free);
+        }
+        removeDirective(editor, statement);
+        const created = newWorker(node, settings);
+        editor.replace(statement, namedFactory(free, created, settings, isTypeScript));
+      };
+    }
+  }
+
+  const namespace = parent?.is("import_statement")
+    ? parent.find({ rule: { kind: "namespace_import" } })
+    : null;
+  const call = parent?.is("arguments") ? parent.parent() : null;
+  if (!namespace && !call) fail("the code doesn't only take the worker from it");
+  return (editor, settings) => {
+    const created = newWorker(node, settings);
+    const value = factory(created, settings, isTypeScript);
+    const module = `{ default: ${value} }`;
+    if (namespace && parent) {
+      const [name] = namedChildren(namespace);
+      return editor.replace(parent, `const ${name.text()} = ${module};`);
+    }
+    if (!call) return;
+    const own = newExpressionOf(call);
+    if (own) return editor.replace(own, created);
+    if (call.field("function")?.is("import")) return editor.replace(call, `Promise.resolve(${module})`);
+    const read = withDefault(call);
+    const isWhole = read.id() !== call.id() || !settings.isEsModule;
+    const code = isWhole ? value : module;
+    // `() => { … }` would take it as the body of the function.
+    editor.replace(read, read.parent()?.is("arrow_function") ? `(${code})` : code);
   };
 }
 
@@ -266,7 +348,7 @@ export function findRequests(
   const found = rootNode.findAll({ rule: { kind: "string" } }).flatMap((node) => {
     const text = staticString(node);
     const parent = node.parent();
-    if (!text?.toLowerCase().includes("worker") || !parent) return [];
+    if (!text || !parent) return [];
     const callee = parent.is("arguments") ? parent.parent()?.field("function") : null;
     const isImport =
       parent.is("import_statement") ||
@@ -276,27 +358,37 @@ export function findRequests(
       callee?.text() === "require";
     if (!isImport || parent.text().startsWith("import type ")) return [];
     const read = readRequest(text);
-    return read ? [{ node, read, binding: callee?.is("import") ? null : bindingOf(node) }] : [];
+    if (!read) return [];
+    const isNamed = pathOf(read.file, filename).toLowerCase().includes("worker");
+    if (!isNamed && !read.isInline) return [];
+    return [{ node, read, binding: callee?.is("import") ? null : bindingOf(node) }];
   });
   const isHidden = hidesGlobals(
     rootNode,
     found.flatMap(({ binding }) => binding ?? []),
   );
   return found.map(({ node, read, binding }) => {
-    const { result: migrate, problem } = attempt(() => {
-      if (!read.isAlone) fail("the request has options or other loaders");
+    const { result, problem } = attempt(() => {
+      if (!read.isLast) fail("other loaders run after it");
+      const query = readQuery(read.query);
       if (isHidden) fail("the file has its own `Worker`, `SharedWorker` or `URL`");
-      return migrationOf(node, binding, rootNode, isTypeScript);
+      return { query, migrate: migrationOf(node, binding, rootNode, isTypeScript) };
     });
     return {
       request: {
         text: staticString(node) ?? "",
         path: pathOf(read.file, filename),
+        isRelative: read.file.startsWith("."),
         isInline: read.isInline,
         problem,
         isInModule,
       },
-      migrate: migrate ?? (() => {}),
+      migrate: (editor, rule) => {
+        if (!result) return;
+        // The options of the request win over those of the rule.
+        const isFromRule = rule && !read.query;
+        result.migrate(editor, isFromRule ? rule : { constructorOptions: null, ...result.query });
+      },
     };
   });
 }

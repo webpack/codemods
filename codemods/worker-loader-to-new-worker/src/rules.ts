@@ -2,6 +2,7 @@ import type Js from "@codemod.com/jssg-types/langs/javascript";
 import type { SgNode } from "@codemod.com/jssg-types/main";
 import {
   type ConfigEditor,
+  type ModuleBinding,
   cascadeRemovalTarget,
   findConfigObjectFor,
   findPair,
@@ -18,14 +19,14 @@ import {
 import { fail } from "./problem";
 
 export const LOADER = "worker-loader";
-const CONSTRUCTORS = ["Worker", "SharedWorker"];
+export const CONSTRUCTORS = ["Worker", "SharedWorker"];
 const RULE_KEYS = ["test", "include", "exclude", "use", "loader", "options", "type"];
 const CHAIN_METHODS = [
   "module", "rule", "test", "include", "exclude", "add", "use", "loader", "options", "end",
 ];
 // `publicPath` never changed where the page loads the worker from, only what the
 // worker loads by itself.
-const DROPPED_OPTIONS = ["chunkFilename", "esModule", "publicPath"];
+const DROPPED_OPTIONS = ["chunkFilename", "fallback", "publicPath"];
 const FILENAME = "workerChunkFilename";
 const UNREADABLE = "it uses the loader in a way the codemod can't read";
 
@@ -38,17 +39,25 @@ export interface Pattern {
 export interface WorkerRule {
   test: Pattern[];
   exclude: Pattern[];
+  // The folders of its `include`, when only they tell the workers apart.
+  folders: string[];
   constructorName: string;
   // The source of the second argument of the constructor.
   constructorOptions: string | null;
+  // The loader put the code of the worker in the bundle.
+  isInlined: boolean;
+  // Whether `require()` gives the worker in `default`.
+  isEsModule: boolean;
 }
 
 interface FoundRule {
   rule: WorkerRule;
-  // Whether it names its workers, which webpack does for all of them.
-  setsFilename: boolean;
+  // The name of its workers, which webpack has for all of them.
+  filename: string | null;
+  // Variables that nothing may use without the rule.
+  bindings: ModuleBinding[];
   // Takes the loader out of the configuration.
-  remove: (editor: ConfigEditor) => void;
+  remove: (editor: ConfigEditor, filename: string | null) => void;
 }
 
 function withoutComments(nodes: SgNode<Js>[]): SgNode<Js>[] {
@@ -70,7 +79,25 @@ function isForWorkers(pattern: Pattern | null): pattern is Pattern {
   return source.includes("worker") && !source.includes("worker|") && !source.includes("|worker");
 }
 
-interface LoaderOptions extends Pick<WorkerRule, "constructorName" | "constructorOptions"> {
+// The `const` behind a name, when the file has only one.
+function constantOf(name: string, rootNode: SgNode<Js>): (ModuleBinding & { value: SgNode<Js> }) | null {
+  const declarators = rootNode
+    .findAll({ rule: { kind: "variable_declarator" } })
+    .filter((node) => node.field("name")?.text() === name);
+  const [declarator] = declarators;
+  const statement = declarator?.parent();
+  const value = declarator?.field("value");
+  if (declarators.length !== 1 || !value || !statement?.text().startsWith("const ")) return null;
+  return { name, statement, value };
+}
+
+function rootOf(node: SgNode<Js>): SgNode<Js> {
+  return node.ancestors().at(-1) ?? node;
+}
+
+type LoaderOptionKeys = "constructorName" | "constructorOptions" | "isInlined" | "isEsModule";
+
+interface LoaderOptions extends Pick<WorkerRule, LoaderOptionKeys> {
   filename: string | null;
 }
 
@@ -84,9 +111,7 @@ function readConstructor(value: SgNode<Js>, options: LoaderOptions): void {
     const isStatic = members.every(
       (member) => member.is("pair") && staticString(member.field("value")),
     );
-    if (!written.is("object") || !isStatic || findPair(written, "name")) {
-      fail("the options of `worker` have a `name` or aren't literal");
-    }
+    if (!written.is("object") || !isStatic) fail("the options of `worker` aren't literal");
     if (members.length) {
       options.constructorOptions = `{ ${members.map((member) => member.text()).join(", ")} }`;
     }
@@ -96,12 +121,23 @@ function readConstructor(value: SgNode<Js>, options: LoaderOptions): void {
   }
 }
 
-function readOptions(node: SgNode<Js> | null | undefined): LoaderOptions {
+function readOptions(
+  written: SgNode<Js> | null | undefined,
+  bindings: ModuleBinding[] = [],
+): LoaderOptions {
   const options: LoaderOptions = {
     constructorName: "Worker",
     constructorOptions: null,
     filename: null,
+    isInlined: false,
+    isEsModule: true,
   };
+  let node = written;
+  if (node?.is("identifier") || node?.is("shorthand_property_identifier")) {
+    const constant = constantOf(node.text(), rootOf(node));
+    if (constant) bindings.push(constant);
+    node = constant?.value ?? node;
+  }
   if (!node) return options;
   if (!node.is("object")) fail("the options of the loader aren't literal");
   for (const member of withoutComments(namedChildren(node))) {
@@ -110,7 +146,11 @@ function readOptions(node: SgNode<Js> | null | undefined): LoaderOptions {
     const name = keyName(member) ?? "";
     if (name === "worker") {
       readConstructor(value, options);
-    } else if (name === "filename") {
+    } else if (name === "esModule") {
+      options.isEsModule = !value.is("false");
+    } else if (name === "inline") {
+      options.isInlined = !value.is("false");
+    } else if (name === "filename" || name === "name") {
       const isFunction = value.is("arrow_function") || value.is("function_expression");
       if (staticString(value) === null && !isFunction) fail("`filename` isn't literal");
       options.filename = value.text();
@@ -121,17 +161,46 @@ function readOptions(node: SgNode<Js> | null | undefined): LoaderOptions {
   return options;
 }
 
+// The folders in `path.resolve(__dirname, "src/workers")`. None when some isn't
+// named after the workers.
+function foldersOf(include: SgNode<Js> | null | undefined): string[] {
+  if (!include) return [];
+  const items = include.is("array") ? withoutComments(namedChildren(include)) : [include];
+  const folders = items.map((item) => {
+    const args = item.is("call_expression") ? item.field("arguments") : null;
+    const parts = args ? withoutComments(namedChildren(args)).slice(1) : [item];
+    const texts = parts.map((part) => {
+      const text = staticString(part);
+      if (text !== null) return text;
+      // `${__dirname}/src/workers`
+      const last = part.is("template_string") ? namedChildren(part).at(-1) : null;
+      return last?.is("string_fragment") ? last.text() : "";
+    });
+    return texts.join("/").split("/").filter((part) => part && part !== ".").join("/");
+  });
+  const isForWorker = (folder: string): boolean =>
+    !folder.includes("..") && !!folder.split("/").at(-1)?.toLowerCase().includes("worker");
+  return folders.every(isForWorker) ? folders : [];
+}
+
 function ruleFrom(
   test: SgNode<Js> | null | undefined,
   exclude: SgNode<Js> | null | undefined,
-  { constructorName, constructorOptions }: LoaderOptions,
+  include: SgNode<Js> | null | undefined,
+  { constructorName, constructorOptions, isInlined, isEsModule }: LoaderOptions,
 ): WorkerRule {
   const patterns = patternsOf(test);
-  if (!patterns.length || !patterns.every(isForWorkers)) {
-    fail("the `test` of the rule isn't a regular expression that asks for \"worker\"");
+  const known = patterns.filter((pattern) => pattern !== null);
+  const isNamed = patterns.length > 0 && patterns.every(isForWorkers);
+  const folders = isNamed ? [] : foldersOf(include);
+  if (known.length !== patterns.length || (!isNamed && !folders.length)) {
+    fail("neither its `test` nor its `include` asks for \"worker\" in the path");
   }
   return {
-    test: patterns.filter(isForWorkers),
+    test: known,
+    folders,
+    isInlined,
+    isEsModule,
     exclude: patternsOf(exclude).filter((pattern) => pattern !== null),
     constructorName,
     constructorOptions,
@@ -161,17 +230,75 @@ function pushStatementOf(rule: SgNode<Js>): SgNode<Js> | null {
   return isRules && ["push", "unshift"].includes(method) ? call.parent() : null;
 }
 
-// Where the name of the workers goes.
-function filenameTarget(rule: SgNode<Js>): { node: SgNode<Js>; isNew: boolean } {
-  const config = findConfigObjectFor(rule);
+function isEmpty(node: SgNode<Js>): boolean {
+  const members = withoutComments(namedChildren(node));
+  if (node.is("array") || node.is("object")) return !members.length;
+  return ["null", "undefined", "false"].includes(node.text());
+}
+
+// The whole of `isProduction && rule` or `isProduction ? rule : null`.
+function withCondition(node: SgNode<Js>): SgNode<Js> {
+  let current = node;
+  for (let parent = current.parent(); parent; parent = current.parent()) {
+    const isGuard =
+      parent.is("parenthesized_expression") ||
+      (parent.is("binary_expression") && parent.field("operator")?.text() === "&&");
+    if (parent.is("ternary_expression")) {
+      const branches = [parent.field("consequence"), parent.field("alternative")];
+      const other = branches.find((branch) => branch?.id() !== current.id());
+      if (!other || !isEmpty(other)) break;
+    } else if (!isGuard) break;
+    current = parent;
+  }
+  return current;
+}
+
+// What to remove to take the rule out of the lists that have it, and the
+// variable with it.
+function placesOf(rule: SgNode<Js>): { places: SgNode<Js>[]; variable: SgNode<Js> | null } {
+  const declarator = rule.parent();
+  const name = declarator?.is("variable_declarator") ? declarator.field("name")?.text() : null;
+  const constant = name ? constantOf(name, rootOf(rule)) : null;
+  const uses = constant
+    ? rootOf(rule)
+        .findAll({ rule: { any: [{ kind: "identifier" }, { kind: "shorthand_property_identifier" }] } })
+        .filter((node) => node.text() === name && node.parent()?.id() !== declarator?.id())
+    : [rule];
+  const places = uses.map((use) => {
+    const element = withCondition(use);
+    const list = element.parent();
+    if (pushStatementOf(element)) return element;
+    if (!list?.is("array")) return fail("the rule is used in a way the codemod can't read");
+    // `...(isProduction ? [rule] : [])`
+    const spread = withCondition(list).parent();
+    const isOnly = withoutComments(namedChildren(list)).length === 1;
+    return spread?.is("spread_element") && isOnly ? spread : element;
+  });
+  if (!places.length || (constant && namedChildren(constant.statement).length > 1)) {
+    fail("the rule is used in a way the codemod can't read");
+  }
+  return { places, variable: constant?.statement ?? null };
+}
+
+// Writes the name of the workers in `output`. Null when it already has one.
+function filenameWriter(place: SgNode<Js>): ((editor: ConfigEditor, filename: string) => void) | null {
+  const config = findConfigObjectFor(place);
+  const output = config && findPair(config, "output")?.field("value");
   const hasSpread = (node: SgNode<Js>): boolean =>
     namedChildren(node).some((member) => !member.is("pair") && !member.is("comment"));
-  const output = config && findPair(config, "output")?.field("value");
-  if (config && !output && !hasSpread(config)) return { node: config, isNew: true };
-  if (output?.is("object") && !hasSpread(output) && !findPair(output, FILENAME)) {
-    return { node: output, isNew: false };
+  if (output?.is("object")) {
+    if (findPair(output, FILENAME)) return null;
+    return (editor, filename) =>
+      editor.insertIntoObject(output, () => [`${FILENAME}: ${filename}`]);
   }
-  return fail(`\`filename\` can't be moved to \`output.${FILENAME}\``);
+  if (!config || output || hasSpread(config)) {
+    return fail(`\`filename\` can't be moved to \`output.${FILENAME}\``);
+  }
+  return (editor, filename) =>
+    editor.insertIntoObject(config, (indent, unit) => {
+      const setting = `${FILENAME}: ${filename}`;
+      return [indent ? `output: {\n${indent}${unit}${setting},\n${indent}}` : `output: { ${setting} }`];
+    });
 }
 
 // The rule with the loader, from the name of the loader in it.
@@ -193,7 +320,7 @@ function findRule(name: SgNode<Js>): FoundRule {
     withoutComments(namedChildren(node)).every((member) =>
       member.is("pair")
         ? keys.includes(keyName(member) ?? "")
-        : ["include", "exclude"].includes(member.text()),
+        : ["include", "exclude", ...(node.id() === entry.id() ? ["options"] : [])].includes(member.text()),
     );
   if (
     !isKnown(rule, RULE_KEYS) ||
@@ -205,30 +332,42 @@ function findRule(name: SgNode<Js>): FoundRule {
   const entries = isEntry && list ? withoutComments(namedChildren(list)) : [entry];
   if (entries[0].id() !== entry.id()) fail("another loader runs after it");
 
-  const pushed = pushStatementOf(rule);
-  if (!rule.parent()?.is("array") && !pushed) fail("the rule is inside a condition or a variable");
-  const options = readOptions(entry.is("object") ? findPair(entry, "options")?.field("value") : null);
-  const target = options.filename ? filenameTarget(rule) : null;
+  const bindings: ModuleBinding[] = [];
+  const { places, variable } =
+    entries.length > 1 ? { places: [entry], variable: null } : placesOf(rule);
+  const shorthand = withoutComments(namedChildren(entry)).find(
+    (member) => member.is("shorthand_property_identifier") && member.text() === "options",
+  );
+  const written = entry.is("object") ? findPair(entry, "options")?.field("value") : null;
+  const options = readOptions(written ?? shorthand, bindings);
+  const pushed = pushStatementOf(places[0]);
+  // `config.module.rules.push(rule)`
+  const [config, ...others] = pushed?.text().split(".module.rules.") ?? [];
+  const isKnownConfig = !!config && others.length === 1 && !config.includes("(");
+  const writeFilename = options.filename && !isKnownConfig ? filenameWriter(places[0]) : null;
   const found = ruleFrom(
     findPair(rule, "test")?.field("value"),
     findPair(rule, "exclude")?.field("value"),
+    findPair(rule, "include")?.field("value"),
     options,
   );
 
   return {
     rule: found,
-    setsFilename: !!options.filename,
-    remove: (editor) => {
-      if (entries.length > 1) editor.markForRemoval(entry);
-      else if (pushed && withoutComments(namedChildren(rule.parent()!)).length === 1) {
-        removeStatement(editor, pushed);
-      } else editor.markForRemoval(cascadeRemovalTarget(rule));
-      if (!target) return;
-      const setting = `${FILENAME}: ${options.filename}`;
-      editor.insertIntoObject(target.node, (indent, unit) => {
-        if (!target.isNew) return [setting];
-        return [indent ? `output: {\n${indent}${unit}${setting},\n${indent}}` : `output: { ${setting} }`];
-      });
+    filename: options.filename,
+    bindings,
+    remove: (editor, filename) => {
+      for (const place of places) {
+        const statement = pushStatementOf(place);
+        const isOnly = withoutComments(namedChildren(place.parent()!)).length === 1;
+        if (entries.length > 1) editor.markForRemoval(entry);
+        else if (!statement || !isOnly) editor.markForRemoval(cascadeRemovalTarget(place));
+        else if (filename && isKnownConfig) {
+          editor.replace(statement, `${config}.output.${FILENAME} = ${filename};`);
+        } else removeStatement(editor, statement);
+      }
+      if (variable) removeStatement(editor, variable);
+      if (filename) writeFilename?.(editor, filename);
     },
   };
 }
@@ -265,15 +404,16 @@ function findChainRule(statement: SgNode<Js>): FoundRule {
     .filter((node) => staticString(node.getMatch("NAME")) === staticString(name));
   if (others.length !== 1) fail("other code changes the same rule");
   const options = readOptions(steps.get("options")?.[0]);
-  const rule = ruleFrom(steps.get("test")?.[0], null, options);
+  const rule = ruleFrom(steps.get("test")?.[0], null, null, options);
   return {
     rule,
-    setsFilename: !!options.filename,
-    remove: (editor) => {
-      if (!options.filename) removeStatement(editor, statement);
+    filename: options.filename,
+    bindings: [],
+    remove: (editor, filename) => {
+      if (!filename) removeStatement(editor, statement);
       else {
         const output = `${current.text()}.output`;
-        editor.replace(statement, `${output}.set("${FILENAME}", ${options.filename});`);
+        editor.replace(statement, `${output}.set("${FILENAME}", ${filename});`);
       }
     },
   };
@@ -300,8 +440,8 @@ export function findRules(rootNode: SgNode<Js>): FoundRule[] {
     rules.set(key, found);
   }
   const found = [...rules.values()];
-  if (found.length > 1 && found.some((rule) => rule.setsFilename)) {
-    fail("several rules use the loader and one sets `filename`, which is for every worker now");
+  if (new Set(found.flatMap((rule) => rule.filename ?? [])).size > 1) {
+    fail("several rules set `filename`, and webpack has one name for every worker");
   }
   return found;
 }

@@ -13,8 +13,8 @@ export function isTypeScript(filename: string): boolean {
 }
 
 // Most files have nothing to do with workers.
-export function mentionsWorkers(rootNode: SgNode<Js>): boolean {
-  return rootNode.text().toLowerCase().includes("worker");
+export function mentionsWorkers(rootNode: SgNode<Js>, filename: string): boolean {
+  return `${filename}${rootNode.text()}`.toLowerCase().includes("worker");
 }
 
 // What the file has to do with the loader.
@@ -34,8 +34,11 @@ export function migrate(
   plan: Plan,
 ): string | null {
   const editor = new ConfigEditor(rootNode);
-  if (plan.migratesRules) for (const { remove } of findRules(rootNode)) remove(editor);
+  const rules = plan.migratesRules ? findRules(rootNode) : [];
+  const named = rules.find((rule) => rule.filename);
+  for (const rule of rules) rule.remove(editor, rule === named ? rule.filename : null);
   editor.finalizeRemovals();
+  for (const binding of rules.flatMap((rule) => rule.bindings)) editor.removeBindingIfUnused(binding);
   for (const { request, migrate: apply } of findRequests(rootNode, filename, isTs)) {
     if (plan.migrates(request, filename)) apply(editor, plan.ruleOf(request));
   }

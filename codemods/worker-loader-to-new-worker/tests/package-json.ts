@@ -9,7 +9,7 @@ import { RULE } from "./workflow";
 export default async function transform(root: SgRoot<Json>): Promise<string | null> {
   const manifest = root.filename().replaceAll("\\", "/");
   const folder = manifest.slice(0, manifest.lastIndexOf("/") + 1);
-  const request = { text: "", path: "/src/a.worker.js", isInline: false, problem: null, isInModule: true };
+  const request = { text: "", path: "/src/a.worker.js", isRelative: true, isInline: false, problem: null, isInModule: true };
   const isInlineLeft = manifest.includes("still-used");
   return updateManifest(root, {
     [`${folder}src/index.js`]: completed({

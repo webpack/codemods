@@ -9,12 +9,16 @@ import { completed } from "../src/state";
 export const RULE: WorkerRule = {
   test: [{ source: "\\.worker\\.(js|ts)$", flags: "" }],
   exclude: [],
+  folders: [],
+  isInlined: false,
+  isEsModule: true,
   constructorName: "Worker",
   constructorOptions: null,
 };
 const REQUEST = {
   text: "./main.worker.js",
   path: "/src/main.worker.js",
+  isRelative: true,
   isInline: false,
   problem: null,
   isInModule: true,
@@ -32,7 +36,9 @@ export default async function transform(root: SgRoot<Js>): Promise<string | null
     [filename]: report,
     "other.js": completed({
       rules: hasRule ? [] : [RULE],
-      requests: isConfig && !filename.includes("unused") ? [REQUEST] : [],
+      requests: isConfig && !filename.includes("unused") 
+        ? [filename.includes("config-include") ? { ...REQUEST, path: "/src/workers/a.js" } : REQUEST]
+        : [],
     }),
     "package.json": completed({ isCommonJs: filename.includes("commonjs-package") }),
   });

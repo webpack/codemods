@@ -1,0 +1,1 @@
+export default [new Worker(/* Review: the worker is now a separate file, which has to have the same origin as the page */ new URL("./heavy.js", import.meta.url)), new Worker(new URL("babel-loader!./other.js", import.meta.url)), new SharedWorker(new URL("./shared.js", import.meta.url))];
