@@ -3,7 +3,7 @@ import type { SgNode } from "@codemod.com/jssg-types/main";
 import { type ConfigEditor, namedChildren, rangeOf, staticString } from "@webpack/codemod-utils";
 
 import { type ConfigContext, assetModuleProperties } from "./asset-module";
-import { matchesHtml } from "./html";
+import { HTML_SAMPLES, matchesFiles } from "./html";
 import { type LoaderUse, loaderUseOf, loaderUseOfRequest } from "./loaders";
 import { withoutComments } from "./resolve";
 
@@ -120,7 +120,7 @@ export function migrateChains(
     if (isShared) continue;
     // Tools using webpack-chain add html-webpack-plugin by themselves.
     const tests = level.steps.filter((step) => step.name === "test");
-    if (!tests.length || tests.some((step) => matchesHtml(step.args?.[0], true))) continue;
+    if (!tests.length || tests.some((step) => matchesFiles(step.args?.[0], HTML_SAMPLES, true))) continue;
 
     let last = node;
     let next = nextCall(last);

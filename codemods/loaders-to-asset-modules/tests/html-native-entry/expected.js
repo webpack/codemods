@@ -1,6 +1,6 @@
 module.exports = {
   entry: { main: "./src/index.html" },
   module: {
-    rules: [{ test: /\.html$/, use: "raw-loader" }, { test: /\.txt$/, type: "asset/source" }],
+    rules: [{ test: /\.html$/, exclude: /[\\/]src[\\/]index\.html$/, type: "asset/source" }, { test: /\.txt$/, type: "asset/source" }],
   },
 };

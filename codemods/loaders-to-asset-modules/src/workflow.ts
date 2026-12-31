@@ -14,8 +14,9 @@ import { parse } from "codemod:ast-grep";
 
 import { type ConfigContext, assetModuleProperties } from "./asset-module";
 import { migrateChains } from "./chain";
-import { buildsHtml, matchesHtml } from "./html";
+import { HTML_SAMPLES, buildsHtml, matchesFiles } from "./html";
 import { ASSET_LOADERS, type AssetLoader, type LoaderUse, loaderUseOf } from "./loaders";
+import { pageRegex, pagesOf } from "./pages";
 import { migrateRequests } from "./requests";
 import { withoutComments } from "./resolve";
 import { recordUsage } from "./usage-state";
@@ -50,18 +51,32 @@ function isRule(node: SgNode<Js>): boolean {
   return !!owner?.is("pair") && ["rules", "oneOf"].includes(keyName(owner) ?? "");
 }
 
-// Pages and templates are compiled as modules, so they can't be assets.
-function mayMatchPage(rule: SgNode<Js>): boolean {
+// Whether the rule applies to one of the files, as far as it can be known.
+function mayMatch(rule: SgNode<Js>, files: string[]): boolean {
   return (
-    matchesHtml(findPair(rule, "test")?.field("value"), true) &&
-    !matchesHtml(findPair(rule, "exclude")?.field("value"), false)
+    matchesFiles(findPair(rule, "test")?.field("value"), files, true) &&
+    !matchesFiles(findPair(rule, "exclude")?.field("value"), files, false)
   );
+}
+
+// Pages and templates are compiled as modules, so they can't be assets. Returns
+// those the rule has to exclude, or null when it has to stay.
+function pagesToExclude(
+  rule: SgNode<Js>,
+  loader: AssetLoader,
+  pages: string[] | null,
+): string[] | null {
+  if (!mayMatch(rule, [...HTML_SAMPLES, ...(pages ?? [])])) return [];
+  // The other loaders gave the plugin something that isn't the template.
+  if (loader !== "raw-loader") return null;
+  return pages && pages.filter((page) => mayMatch(rule, [page]));
 }
 
 function migrateRule(
   editor: ConfigEditor,
   rule: SgNode<Js>,
   context: Omit<ConfigContext, "quote">,
+  pages: string[] | null,
   hasPages: boolean,
 ): LoaderUse | null {
   // A spread or a shorthand could hold any of the keys below.
@@ -86,7 +101,9 @@ function migrateRule(
   if (!use) return null;
   const remaining = entries.slice(1);
   if (remaining.some((entry) => mentionedLoaders(entry).length)) return null;
-  if (hasPages && mayMatchPage(rule)) return null;
+  const excluded = hasPages ? pagesToExclude(rule, use.loader, pages) : [];
+  // The remaining loaders could be there for the page.
+  if (!excluded || (excluded.length && remaining.length)) return null;
 
   const loaderString = target
     .findAll({ rule: { kind: "string" } })
@@ -96,6 +113,19 @@ function migrateRule(
     ([name, text]) => `${name}: ${text}`,
   );
   if (!properties) return null;
+  if (excluded.length) {
+    const regexes = [...new Set(excluded)].map(pageRegex);
+    const exclude = findPair(rule, "exclude")?.field("value");
+    if (exclude) {
+      const items = exclude.is("array") ? withoutComments(namedChildren(exclude)) : [exclude];
+      const texts = [...items.map((item) => item.text()), ...regexes];
+      editor.replace(exclude, `[${texts.join(", ")}]`);
+    } else if (members.some((member) => member.text() === "exclude")) {
+      return null;
+    } else {
+      properties.unshift(`exclude: ${regexes.length > 1 ? `[${regexes.join(", ")}]` : regexes[0]}`);
+    }
+  }
 
   const isMultiline = rule.text().includes("\n");
   const separator = isMultiline
@@ -143,27 +173,29 @@ export default async function transform(root: SgRoot<Js>): Promise<string | null
     isTypeScript: [".ts", ".mts", ".cts", ".tsx"].some((extension) => filename.endsWith(extension)),
   };
   const hasPages = buildsHtml(rootNode);
+  const pages = hasPages ? pagesOf(rootNode) : [];
   const uses = migrateChains(editor, context);
   for (const node of rootNode.findAll({ rule: { kind: "object", has: { kind: "pair" } } })) {
     if (!pairsOf(node).some((pair) => ["use", "loader"].includes(keyName(pair) ?? ""))) continue;
     if (!isRule(node)) continue;
-    const use = migrateRule(editor, node, context, hasPages);
+    const use = migrateRule(editor, node, context, pages, hasPages);
     if (use) uses.push(use);
   }
-  // Types for these requests are declared by name, in `declare module`.
-  const requests = context.isTypeScript ? [] : migrateRequests(editor);
+  const hasRequests = migrateRequests(editor);
   editor.finalizeRemovals();
   for (const declarator of new Set(uses.flatMap((use) => use.declarators))) {
     removeOptionsVariable(editor, declarator);
   }
 
-  if (!uses.length && !requests.length) {
+  if (!uses.length && !hasRequests) {
     recordUsage(filename, { migrated: [], mentioned });
     return null;
   }
   const output = editor.commit();
   recordUsage(filename, {
-    migrated: [...new Set([...uses.map((use) => use.loader), ...requests])],
+    migrated: [
+      ...new Set([...uses.map((use) => use.loader), ...(hasRequests ? ["raw-loader"] : [])]),
+    ],
     mentioned: mentionedLoaders(parse<Js>("typescript", output).root()),
   });
   return output;
