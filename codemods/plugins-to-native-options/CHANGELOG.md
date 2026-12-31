@@ -1,5 +1,11 @@
 # @webpack/plugins-to-native-options
 
+## 1.0.1
+
+### Patch Changes
+
+- 7e9b155: Fix files with characters such as `ñ` or emojis, which could end up with a duplicated comma, the wrong indentation or leftover blank lines.
+
 ## 1.0.0
 
 ### Major Changes
