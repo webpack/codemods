@@ -1,6 +1,6 @@
 schema_version: "1.0"
 name: "@webpack/plugins-to-native-options"
-version: "1.0.0"
+version: "1.0.1"
 description: Replace the plugins and loaders that webpack now covers natively (CSS, HTML, webpack-node-externals, tsconfig-paths-webpack-plugin, copy-webpack-plugin) with built-in options
 author: bjohansebas (Sebastian Beltran)
 license: MIT

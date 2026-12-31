@@ -1,7 +1,7 @@
 {
   "name": "@webpack/minimizers-to-minimizer-webpack-plugin",
   "private": true,
-  "version": "0.0.0",
+  "version": "1.0.0",
   "description": "Replace the Terser, CSS, HTML and image minimizer plugins with minimizer-webpack-plugin.",
   "type": "module",
   "scripts": {

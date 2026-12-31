@@ -1,7 +1,7 @@
 {
   "name": "@webpack/loaders-to-asset-modules",
   "private": true,
-  "version": "0.0.0",
+  "version": "1.0.0",
   "description": "Replace file-loader, url-loader and raw-loader with webpack's built-in asset modules.",
   "type": "module",
   "scripts": {

@@ -1,6 +1,6 @@
 schema_version: "1.0"
 name: "@webpack/loaders-to-asset-modules"
-version: "0.0.0"
+version: "1.0.0"
 description: Replace file-loader, url-loader and raw-loader with webpack's built-in asset modules
 author: bjohansebas (Sebastian Beltran)
 license: MIT

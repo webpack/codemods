@@ -1,5 +1,16 @@
 # @webpack/html-plugins-to-native-html
 
+## 1.1.0
+
+### Minor Changes
+
+- 1358d6c: Move `html-minimizer-webpack-plugin` to `minimizer-webpack-plugin`, with the same engine and options, and replace it in `package.json`.
+
+### Patch Changes
+
+- 7e9b155: Fix the migration of `html-webpack-plugin` in configurations with other loaders for HTML files. `raw-loader` becomes `type: "asset/source"`, leaving the template alone, and is removed from `package.json`. The plugin stays when its template needs a loader such as `handlebars-loader`.
+- 7e9b155: Fix files with characters such as `ñ` or emojis, which could end up with a duplicated comma, the wrong indentation or leftover blank lines.
+
 ## 1.0.1
 
 ### Patch Changes
