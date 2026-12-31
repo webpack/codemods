@@ -1,0 +1,1 @@
+module.exports = () => [new Worker(new URL("./hash.worker.js", import.meta.url)), new Worker(new URL('./other.worker.js', import.meta.url)), new Worker(new URL("./third.worker.js", import.meta.url))];

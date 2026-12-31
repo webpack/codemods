@@ -6,3 +6,4 @@ codemods/*/tests/crlf/* -text
 codemods/*/tests/minimizer-crlf/* -text
 codemods/*/tests/copy-crlf/* -text
 codemods/html-plugins-to-native-html/tests/template-chunks/crlf/* -text
+codemods/worker-loader-to-new-worker/tests/workflow/crlf/* -text

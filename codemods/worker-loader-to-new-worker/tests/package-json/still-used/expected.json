@@ -1,0 +1,7 @@
+{
+  "name": "app",
+  "devDependencies": {
+    "webpack": "^5.114.5",
+    "worker-loader": "^3.0.8"
+  }
+}

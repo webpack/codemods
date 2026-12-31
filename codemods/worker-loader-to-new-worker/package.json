@@ -1,0 +1,28 @@
+{
+  "name": "@webpack/worker-loader-to-new-worker",
+  "private": true,
+  "version": "0.0.0",
+  "description": "Replace worker-loader with new Worker(new URL(...)), which webpack supports natively.",
+  "type": "module",
+  "scripts": {
+    "test": "npm run test:workflow && npm run test:embedded && npm run test:package-json",
+    "test:workflow": "npx codemod@1.18.7 jssg test -l typescript ./tests/workflow.ts ./tests/workflow",
+    "test:embedded": "npx codemod@1.18.7 jssg test -l html ./tests/embedded.ts ./tests/embedded",
+    "test:package-json": "npx codemod@1.18.7 jssg test -l json ./tests/package-json.ts ./tests/package-json"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/webpack/codemods.git",
+    "directory": "codemods/worker-loader-to-new-worker",
+    "bugs": "https://github.com/webpack/codemods/issues"
+  },
+  "author": "Sebastian Beltran <bjohansebas@gmail.com>",
+  "license": "MIT",
+  "homepage": "https://github.com/webpack/codemods/blob/main/codemods/worker-loader-to-new-worker/README.md",
+  "dependencies": {
+    "@webpack/codemod-utils": "*"
+  },
+  "devDependencies": {
+    "@codemod.com/jssg-types": "^1.6.2"
+  }
+}
