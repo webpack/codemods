@@ -221,7 +221,7 @@ export class HtmlPluginHooks {
     return null;
   }
 
-  // Existing webpack binding, or an `html` import — rewriting the plugin's own
+  // Existing webpack binding, or a new import — rewriting the plugin's own
   // import statement in place when possible (a separate added import would
   // land inside the removed statement's range and be dropped).
   private nativeHooksReceiver(): string {
@@ -236,11 +236,16 @@ export class HtmlPluginHooks {
     if (binding) {
       const isEsm = binding.statement.is("import_statement");
 
+      // Node.js doesn't see the names webpack exports, only its default export.
       this.editor.replace(
         binding.statement,
-        isEsm ? 'import { html } from "webpack";' : 'const { html } = require("webpack");',
+        isEsm ? 'import webpack from "webpack";' : 'const { html } = require("webpack");',
       );
       this.repurposedStatements.add(binding.statement.range().start.index);
+
+      if (isEsm) {
+        return "webpack.html.HtmlModulesPlugin";
+      }
     } else {
       const edit = addImport(this.editor.rootNode as SgNode<Js, "program">, {
         type: "named",
