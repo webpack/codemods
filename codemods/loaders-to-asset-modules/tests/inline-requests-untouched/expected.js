@@ -1,6 +1,5 @@
-import file from "!!file-loader!./file.pdf";
-import inlined from "!!url-loader!./file.png";
 import limited from "!!url-loader?limit=10!./file.png";
+import named from "!!file-loader?name=[name].[ext]!./file.png";
 import other from "!!raw-loader!url-loader!./file.png";
 import * as space from "!!raw-loader!./file.txt";
 import done from "raw.webpack[asset/source]!=!!!./file.txt";

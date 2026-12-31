@@ -5,8 +5,10 @@
   "description": "Replace file-loader, url-loader and raw-loader with webpack's built-in asset modules.",
   "type": "module",
   "scripts": {
-    "test": "npm run test:workflow && npm run test:package-json",
+    "test": "npm run test:workflow && npm run test:sources && npm run test:embedded && npm run test:package-json",
     "test:workflow": "npx codemod@1.18.7 jssg test -l typescript ./src/workflow.ts",
+    "test:sources": "npx codemod@1.18.7 jssg test -l typescript ./tests/sources.ts ./tests/sources",
+    "test:embedded": "npx codemod@1.18.7 jssg test -l html ./tests/embedded.ts ./tests/embedded",
     "test:package-json": "npx codemod@1.18.7 jssg test -l json ./tests/package-json.ts ./tests/package-json"
   },
   "repository": {

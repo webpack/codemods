@@ -1,0 +1,12 @@
+import CodeBlock from "@theme/CodeBlock";
+import Source from "raw.webpack[asset/source]!=!!!./example.js";
+
+# Título 🎉
+
+```js
+import Example from "!!raw-loader!./not-this.js";
+```
+
+import Other from 'raw.webpack[asset/source]!=!!!./other.js';
+
+<CodeBlock>{Source}</CodeBlock>
