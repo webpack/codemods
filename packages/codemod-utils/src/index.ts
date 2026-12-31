@@ -18,6 +18,7 @@ export * from "./ast";
 export * from "./imports";
 export * from "./positions";
 export * from "./syntax";
+export * from "./webpack-version";
 
 // ---------- webpack config helpers ----------
 
