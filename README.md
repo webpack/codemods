@@ -24,6 +24,7 @@ npx codemod run @webpack/<codemod-name>
 | [`html-plugins-to-native-html`](codemods/html-plugins-to-native-html)           | Migrate `html-webpack-plugin` and `html-loader` to native HTML support and minification.                 |
 | [`plugins-to-native-options`](codemods/plugins-to-native-options/)             | Run the CSS and HTML codemods, and replace `webpack-node-externals`, `tsconfig-paths-webpack-plugin` and `copy-webpack-plugin` with built-in options. |
 | [`minimizers-to-minimizer-webpack-plugin`](codemods/minimizers-to-minimizer-webpack-plugin/) | Replace `terser-webpack-plugin`, `css-minimizer-webpack-plugin`, `html-minimizer-webpack-plugin` and `image-minimizer-webpack-plugin` with `minimizer-webpack-plugin`, keeping the minifiers in use. |
+| [`loaders-to-asset-modules`](codemods/loaders-to-asset-modules/) | Replace `file-loader`, `url-loader` and `raw-loader` with webpack's built-in asset modules. |
 
 ## Contributing
 

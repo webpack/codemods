@@ -1,0 +1,16 @@
+<template>
+  <p v-if="a < b">ñ 🎉 {{ text }}</p>
+</template>
+
+<script>
+import text from "!!raw-loader!./text.txt";
+import pdf from "!!file-loader!./file.pdf";
+
+export default {
+  data: () => ({ text, pdf, logo: require("./logo.png").default }),
+};
+</script>
+
+<style>
+.a { color: red; }
+</style>
