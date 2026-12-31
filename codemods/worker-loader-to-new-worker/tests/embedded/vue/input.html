@@ -1,0 +1,15 @@
+<template>
+  <button @click="start">Start</button>
+</template>
+
+<script lang="ts">
+import HashWorker from "./hash.worker.js";
+
+export default {
+  methods: {
+    start() {
+      this.worker = new HashWorker();
+    },
+  },
+};
+</script>
