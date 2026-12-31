@@ -1,6 +1,6 @@
 # @webpack/plugins-to-native-options
 
-Replaces the plugins and loaders that webpack now covers with its built-in options. One command migrates all of these:
+Replaces the plugins and loaders that webpack now covers with its built-in options and plugins. One command migrates all of these:
 
 | Package                                                                                    | Replacement                    | Migrated by |
 | ------------------------------------------------------------------------------------------ | ------------------------------ | ----------- |
@@ -12,6 +12,7 @@ Replaces the plugins and loaders that webpack now covers with its built-in optio
 | `tsconfig-paths-webpack-plugin`                                                            | `resolve.tsconfig`             | This codemod |
 | `copy-webpack-plugin`                                                                      | `output.copy`                  | This codemod |
 | `clean-webpack-plugin`                                                                     | `output.clean`                 | This codemod |
+| `webpack-manifest-plugin`                                                                  | `webpack.ManifestPlugin`       | This codemod |
 
 > Requires **webpack >= 5.112.0**, because of the native HTML migration. The codemod updates webpack 5 in `package.json` for you.
 
@@ -67,7 +68,7 @@ The CSS step removes `mini-css-extract-plugin`, `style-loader` and `css-loader` 
 
 ## What it does
 
-This section covers the four plugins this codemod migrates itself.
+This section covers the five plugins this codemod migrates itself.
 
 - Replaces the plugin call and keeps any other `externals` entry or resolver plugin.
 - Removes the `require`/`import` once it is unused.
@@ -199,3 +200,49 @@ Left untouched:
 - Options that aren't literal.
 - Several instances in the same `plugins`.
 - Configurations that already set `output.clean`, or where object spread could bring its own `output`.
+
+### `webpack-manifest-plugin`
+
+webpack's own `ManifestPlugin` writes a different file: `{ "assets": { "main.js": { "file": "/main.js" } }, "entrypoints": … }` instead of `{ "main.js": "/main.js" }`. The codemod adds a short `serialize` function, so that whatever reads the manifest keeps working:
+
+```js
+// Before
+plugins: [new WebpackManifestPlugin({ fileName: "assets.json" })],
+
+// After
+plugins: [
+  new ManifestPlugin({
+    filename: "assets.json",
+    prefix: "", // only without an `output.publicPath`
+    // Review: images and other assets are now named by their path in the sources
+    serialize: ({ assets }) => JSON.stringify(assets, (key, value) => value.file ?? value, 2),
+  }),
+],
+```
+
+If nothing depends on that format, remove `serialize`.
+
+| Option                                                          | Migration                                                                     |
+| --------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| `fileName`                                                      | `filename`                                                                    |
+| `publicPath`                                                    | `prefix`                                                                      |
+| `basePath`, `seed`                                              | Applied in `serialize`                                                        |
+| `filter`, `map`, `sort`, `generate`, `serialize`                | Kept as they are, and called in `serialize`                                   |
+| `removeKeyHash`                                                 | Dropped: webpack removes the hashes it knows                                  |
+| `useEntryKeys`, `useLegacyEmit`, `writeToFileEmit` set to `false` | Dropped                                                                     |
+
+Entries, their CSS and named chunks keep their name in the manifest. Review these differences after migrating:
+
+- Images, fonts and copied files are named by their path in the sources: `img/logo.png` becomes `src/img/logo.png`. Update the code that looks them up.
+- Source maps in a folder keep it in their name, and chunks without a name lose it: `js/480.js` becomes `480.js`.
+- Without a `publicPath`, the files start with a slash (`/main.js` instead of `main.js`) when the configuration is merged with another, uses object spread or has no `entry`. Otherwise the codemod adds `prefix: ""` to avoid it.
+- A `publicPath` that isn't a string has to end with a slash. The plugin added it.
+- Files that other plugins add at the end of the build, such as the compressed ones of `compression-webpack-plugin`, aren't in the manifest.
+
+Left untouched, together with the other calls in the file:
+
+- `generate` with the `entrypoints` argument, when the codemod can't read the public path. Set the plugin's `publicPath` option and run it again.
+- Functions that use `isInitial`, `isChunk`, `isAsset`, `isModuleAsset` or `chunk`, or that pass the file to a function defined elsewhere.
+- `getCompilerHooks`, `useEntryKeys: true`, `writeToFileEmit: true`, `useLegacyEmit: true`, `removeKeyHash: false`, `transformExtensions` and `assetHookStage`.
+- A `seed` held in a variable, which several compilers can share.
+- A `fileName` outside the output folder.
