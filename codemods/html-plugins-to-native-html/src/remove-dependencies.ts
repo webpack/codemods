@@ -4,7 +4,7 @@ import type { SgNode, SgRoot } from "@codemod.com/jssg-types/main";
 import { ConfigEditor, findPair, keyName, namedChildren, pairsOf } from "@webpack/codemod-utils";
 import { type MinimizerUsage, replaceMinimizerPackages } from "@webpack/minimizer-utils";
 
-import { minimizerUsageUnder, remainingPackages } from "./migration-state";
+import { minimizerUsageUnder, remainingPackages, replacedRawLoaderUnder } from "./migration-state";
 import { HTML_PACKAGES, manifestPackageReferences } from "./package-references";
 
 const REMOVED_PACKAGES = new Set(HTML_PACKAGES);
@@ -74,9 +74,11 @@ export function removeUnusedDependencies(
 export default async function transform(root: SgRoot<Json>): Promise<string | null> {
   const filename = root.filename();
 
-  return removeUnusedDependencies(
-    root,
-    remainingPackages(filename),
-    minimizerUsageUnder(filename),
-  );
+  const remaining = remainingPackages(filename);
+
+  if (!replacedRawLoaderUnder(filename)) {
+    remaining?.add("raw-loader");
+  }
+
+  return removeUnusedDependencies(root, remaining, minimizerUsageUnder(filename));
 }

@@ -8,6 +8,7 @@ export const HTML_PACKAGES = [
   "csp-html-webpack-plugin",
   "webpack-subresource-integrity",
   "favicons-webpack-plugin",
+  "raw-loader",
 ];
 
 // These are module request values, not snippets of JavaScript. Account for
