@@ -21,7 +21,7 @@ nodes:
       - name: Migrate the remaining minimizer plugins to minimizer-webpack-plugin
         codemod:
           source: "@webpack/minimizers-to-minimizer-webpack-plugin"
-      - name: Replace webpack-node-externals, tsconfig-paths-webpack-plugin, copy-webpack-plugin, and clean-webpack-plugin with built-in options
+      - name: Replace webpack-node-externals, tsconfig-paths-webpack-plugin, copy-webpack-plugin, clean-webpack-plugin, and webpack-manifest-plugin with built-in features
         js-ast-grep:
           js_file: src/workflow.ts
           base_path: .
