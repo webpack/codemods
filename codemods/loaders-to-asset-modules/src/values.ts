@@ -1,6 +1,6 @@
 import type Js from "@codemod.com/jssg-types/langs/javascript";
-import type { SgNode } from "@codemod.com/jssg-types/main";
-import { guardBranchesOf, namedChildren, rangeOf, staticString } from "@webpack/codemod-utils";
+import type { Edit, SgNode } from "@codemod.com/jssg-types/main";
+import { guardBranchesOf, namedChildren, staticString } from "@webpack/codemod-utils";
 
 import { constantOf } from "./resolve";
 
@@ -49,21 +49,19 @@ export function convertTemplate(
   return converted;
 }
 
-// The text of the node with the given descendants, in source order, rewritten.
+// The text of the node with the given descendants rewritten.
 export function replaceInside(
   node: SgNode<Js>,
   targets: SgNode<Js>[],
   convert: (target: SgNode<Js>) => string | null,
 ): string | null {
-  const start = rangeOf(node).start;
-  let text = node.text();
-  for (const target of [...targets].reverse()) {
+  const edits: Edit[] = [];
+  for (const target of targets) {
     const converted = convert(target);
     if (converted === null) return null;
-    const range = rangeOf(target);
-    text = text.slice(0, range.start - start) + converted + text.slice(range.end - start);
+    edits.push(target.replace(converted));
   }
-  return text;
+  return edits.length ? node.commitEdits(edits) : node.text();
 }
 
 // The text of a `name` option that isn't a plain string: ternaries, templates,
