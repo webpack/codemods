@@ -3,6 +3,7 @@ import type { Rule, SgNode, SgRoot } from "@codemod.com/jssg-types/main";
 import { parse } from "codemod:ast-grep";
 import { ConfigEditor, type ModuleBinding } from "@webpack/codemod-utils";
 
+import { manifestMigration } from "./manifest";
 import { nodeExternalsMigration } from "./node-externals";
 import { outputMigrations } from "./output";
 import { tsconfigPathsMigration } from "./tsconfig-paths";
@@ -21,6 +22,10 @@ function isOnlyBinding({ statement }: ModuleBinding): boolean {
     },
   });
   return imported.length === 1;
+}
+
+function isTypeScript(root: SgRoot<Js>): boolean {
+  return [".ts", ".mts", ".cts", ".tsx"].some((extension) => root.filename().endsWith(extension));
 }
 
 function languageOf(root: SgRoot<Js>): string {
@@ -50,6 +55,7 @@ export default async function transform(root: SgRoot<Js>): Promise<string | null
     nodeExternalsMigration(editor),
     tsconfigPathsMigration(editor),
     ...outputMigrations(editor),
+    manifestMigration(editor, isTypeScript(root)),
   ];
   const applied = migrations.filter((migration) => migration.run());
 
