@@ -1,5 +1,11 @@
 # @webpack/html-plugins-to-native-html
 
+## 1.1.1
+
+### Patch Changes
+
+- eec6ad3: Import webpack's default export when migrating `HtmlWebpackPlugin.getHooks` in ES modules. The previous `import { html } from "webpack"` failed in Node.js.
+
 ## 1.1.0
 
 ### Minor Changes

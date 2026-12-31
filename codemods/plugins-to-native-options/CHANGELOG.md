@@ -1,5 +1,13 @@
 # @webpack/plugins-to-native-options
 
+## 1.1.0
+
+### Minor Changes
+
+- 25ae61f: Run `@webpack/loaders-to-asset-modules` and `@webpack/minimizers-to-minimizer-webpack-plugin` as well, after the CSS and HTML codemods.
+- 25ae61f: Replace `clean-webpack-plugin` with `output.clean`, and remove it from `package.json`. Excluded patterns become `keep`, and conditional calls and the options from before version 2 are migrated too.
+- 4e8998c: Replace `webpack-manifest-plugin` with webpack's own `ManifestPlugin`, and remove it from `package.json`. The manifest is still a flat list of names and files, and functions such as `generate` and `filter` keep working. Images and other assets are now named by their path in the sources.
+
 ## 1.0.1
 
 ### Patch Changes
