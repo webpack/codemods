@@ -82,7 +82,7 @@ module.exports = {
 
 It also:
 
-- Follows options held in a `const`, and removes the variable when nothing else uses it.
+- Follows options, loader names and whole `use` entries held in a `const`, and removes the variable when nothing else uses it.
 - Reads options written in the request, such as `url-loader?limit=8192`.
 - Turns a `limit` that isn't a number into one: `isProd ? 8192 : false` becomes `isProd ? 8192 : -1`, and `process.env.LIMIT || 8192` is wrapped in `Number()`.
 - Keeps the loaders that run before the replaced one, such as `image-webpack-loader`.
@@ -117,12 +117,32 @@ Rules written with `webpack-chain`, as in Vue CLI's `chainWebpack`, get `.set("t
 ```js
 // Before
 import text from "!!raw-loader!./file.txt";
+import image from "!!url-loader!./image.png";
+import file from "!!file-loader!./file.pdf";
 
 // After
 import text from "raw.webpack[asset/source]!=!!!./file.txt";
+import image from "./image.png.webpack[asset/inline]!=!!!./image.png";
+import file from "./file.pdf.webpack[asset/resource]!=!!!./file.pdf";
 ```
 
-Both ignore the loaders of your rules. If no rule matches the file, you can write `import text from "./file.txt" with { type: "text" }` instead. In TypeScript, `declare module "!!raw-loader!*"` changes in the same way. Requests without the `!!` also ignore the rules after the codemod.
+The new requests ignore your rules, as those with `!!` did. If no rule matches the file, you can write `import text from "./file.txt" with { type: "text" }` instead. In TypeScript, `declare module "!!raw-loader!*"` changes in the same way. Requests without the `!!` also ignore the rules after the codemod.
+
+The scripts of `.vue` and `.svelte` files and the imports of `.md` and `.mdx` files change as well.
+
+### `require()` calls
+
+The loaders exported an ES module by default, and asset modules export the value itself, so `.default` would be `undefined`:
+
+```js
+// Before
+const logo = require("./logo.png").default;
+
+// After
+const logo = require("./logo.png");
+```
+
+The codemod removes `.default` when a rule it migrated matches the file and no other rule could, looking at the rules of every configuration in the run.
 
 ### HTML pages
 
@@ -136,9 +156,10 @@ To move the plugin to native HTML as well, run [`html-plugins-to-native-html`](.
 
 ## Check after running it
 
-- **`require("./image.png").default` becomes `undefined`.** The loaders exported an ES module by default, and asset modules export the value itself. Search your source files for these calls and remove `.default`. `import image from "./image.png"` keeps working.
+- **`require("./image.png").default` can still be there** when the codemod couldn't tell which rule loads the file, such as an `.svg` that `@svgr/webpack` also handles, or when the module is used both with and without `.default`. It is `undefined` if the file is now an asset, so search for the remaining calls. `import image from "./image.png"` keeps working.
 - `html-webpack-plugin` runs its own template engine on a template that no longer goes through `raw-loader`, so `<%= … %>` in it is evaluated instead of left as text.
-- `.vue`, `.mdx` and other files the codemod doesn't read can still have `raw-loader` requests. Search for them before installing.
+- Requests in the `<template>` of `.vue` files, in the markup of `.svelte` files and in the JSX of `.mdx` files don't change. Their loader stays in `package.json`, but `.default` in them needs the same check as above.
+- A file imported both normally and with a converted `!!url-loader!` or `!!file-loader!` request is a single module for webpack when both have the same type, so it can take the file name or the `dataUrl` of the rule.
 - Files without a `name` option get a shorter hash (20 characters instead of 32), so their URLs change once. So do names with a hash type or a digest such as `base62`.
 - Files without an extension no longer get `.bin`, and can't be inlined without a `mimetype`.
 - `[path]` can point outside the output folder for files outside webpack's `context`. The loaders replaced `..` with `_`.
@@ -152,7 +173,7 @@ To move the plugin to native HTML as well, run [`html-plugins-to-native-html`](.
 - `outputPath` functions that look inside the name, because webpack passes it before filling in the placeholders, and `publicPath` functions that add something after it.
 - `generator` functions that use the MIME type when the `mimetype` option isn't set.
 - A `limit` that may not be a number in a way the codemod can't see, such as `getLimit()`.
-- Options that come from another file, or from a variable the file changes.
+- Options and `use` entries that come from another file, or from a variable the file changes.
 - `webpack-chain` rules that use `.tap()`, don't have `.test()` in the same chain, can match `.html` files, or add loaders in several places.
 - `raw-loader` requests with a variable path, or whose module is used both with and without `.default`, and `template: "!!raw-loader!./index.html"` in `html-webpack-plugin`, which `html-plugins-to-native-html` does replace.
-- Requests with `!!url-loader!` or `!!file-loader!`. They keep working. Those starting with `-!`, or without a prefix, don't work on files that also match a migrated rule: change them to `!!`.
+- `url-loader` and `file-loader` requests with options, such as `!!url-loader?limit=10!`, and all of them in TypeScript, where one `declare module` can't cover the new form. Those with `!!` keep working. Those starting with `-!`, or without a prefix, don't work on files that also match a migrated rule: change them to `!!`.
