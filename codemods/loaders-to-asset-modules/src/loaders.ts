@@ -8,11 +8,19 @@ import {
   staticString,
 } from "@webpack/codemod-utils";
 
-import { constantOf, namedMembers, optionsConstantOf } from "./resolve";
+import { constantOf, entryConstantOf, namedMembers, optionsConstantOf } from "./resolve";
 
 export const ASSET_LOADERS = ["file-loader", "url-loader", "raw-loader"] as const;
 export type AssetLoader = (typeof ASSET_LOADERS)[number];
 export type LoaderOptions = Map<string, SgNode<Js>>;
+
+// The loaders named in the strings of a file, or of part of it.
+export function mentionedLoaders(rootNode: SgNode<Js>): AssetLoader[] {
+  const texts = rootNode
+    .findAll({ rule: { kind: "string_fragment" } })
+    .map((fragment) => fragment.text());
+  return ASSET_LOADERS.filter((name) => texts.some((text) => text.includes(name)));
+}
 
 export interface LoaderUse {
   loader: AssetLoader;
@@ -121,20 +129,47 @@ export function loaderUseOfRequest(
   return use;
 }
 
+// `"url-loader"`, `require.resolve("url-loader")` or a variable with one.
+function requestOf(
+  node: SgNode<Js> | null | undefined,
+  rootNode: SgNode<Js>,
+  declarators: SgNode<Js>[],
+): string | null {
+  if (!node?.is("identifier")) return node ? (staticString(node) ?? loaderNameOf(node)) : null;
+  const declarator = constantOf(node.text(), rootNode);
+  const value = declarator?.field("value");
+  // An object here is one that the file doesn't only read.
+  if (!declarator || !value || value.is("identifier") || value.is("object")) return null;
+  declarators.push(declarator);
+  return staticString(value) ?? loaderNameOf(value);
+}
+
 // The asset loader behind a `use` entry, or behind a rule's own `loader`.
 export function loaderUseOf(node: SgNode<Js>, rootNode: SgNode<Js>): LoaderUse | null {
-  const request = staticString(node) ?? loaderNameOf(node);
+  const declarators: SgNode<Js>[] = [];
+  let entry = node;
+  if (node.is("identifier")) {
+    const constant = entryConstantOf(node, rootNode);
+    if (constant) {
+      declarators.push(constant.declarator);
+      entry = constant.value;
+    }
+  }
+  const loader = entry.is("object") ? findPair(entry, "loader")?.field("value") : entry;
+  const request = requestOf(loader, rootNode, declarators);
   if (!request) return null;
-  const members = node.is("object") ? namedMembers(node) : [];
+  const members = entry.is("object") ? namedMembers(entry) : [];
   const written =
-    findPair(node, "options")?.field("value") ??
+    findPair(entry, "options")?.field("value") ??
     members.find(
       (child) => child.is("shorthand_property_identifier") && child.text() === "options",
     );
   const use = loaderUseOfRequest(request, written, rootNode);
+  if (!use) return null;
+  use.declarators.push(...declarators);
   // Options can also come from a spread, and `query` is their old name.
   const isHidden = members.some(
     (child) => child.is("spread_element") || (child.is("pair") && keyName(child) === "query"),
   );
-  return use && isHidden ? { ...use, options: null } : use;
+  return isHidden ? { ...use, options: null } : use;
 }

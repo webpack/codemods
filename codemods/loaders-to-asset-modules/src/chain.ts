@@ -3,6 +3,7 @@ import type { SgNode } from "@codemod.com/jssg-types/main";
 import { type ConfigEditor, namedChildren, rangeOf, staticString } from "@webpack/codemod-utils";
 
 import { type ConfigContext, assetModuleProperties } from "./asset-module";
+import { type FileRule, fileRule } from "./file-rules";
 import { HTML_SAMPLES, matchesFiles } from "./html";
 import { type LoaderUse, loaderUseOf, loaderUseOfRequest } from "./loaders";
 import { withoutComments } from "./resolve";
@@ -88,7 +89,7 @@ function nextCall(call: SgNode<Js>): { name: string; call: SgNode<Js> } | null {
 export function migrateChains(
   editor: ConfigEditor,
   context: Omit<ConfigContext, "quote">,
-): LoaderUse[] {
+): { uses: LoaderUse[]; rules: FileRule[] } {
   const { rootNode } = context;
   const calls = rootNode
     .findAll({ rule: { pattern: "$RULE.use($NAME).loader($LOADER)" } })
@@ -99,7 +100,7 @@ export function migrateChains(
       return rule && loader && named ? [{ node, rule, loader, level: levelOf(rule) }] : [];
     });
 
-  const migrated: LoaderUse[] = [];
+  const migrated = new Map<number, LoaderUse>();
   for (const { node, rule, loader, level } of calls) {
     if (!level || level.steps.some((step) => step.name === "use")) continue;
     if (level.steps.some((step) => CONFLICTING_METHODS.includes(step.name))) continue;
@@ -144,16 +145,30 @@ export function migrateChains(
     if (!use || !properties) continue;
     const start = rangeOf(rule).end;
     // Keep the line break the chain has before each method.
-    const separator = editor.source.slice(start, editor.source.indexOf(".", start));
+    const chain = rule.parent()?.text() ?? "";
+    const separator = chain.slice(rule.text().length, chain.lastIndexOf("."));
     const text = properties
       .map(([name, value]) => `${separator}.set(${quote}${name}${quote}, ${value})`)
       .join("");
     // Two edits can't start at the same place, so the first replaces a character.
     editor.addEdit({ startPos: start, endPos: start + 1, insertedText: text });
     editor.removeText({ start: start + 1, end: rangeOf(last).end });
-    migrated.push(use);
+    migrated.set(node.id(), use);
   }
-  return migrated;
+  const rules = rootNode
+    .findAll({ rule: { pattern: "$RULE.use($NAME).loader($LOADER)" } })
+    .map((node) => {
+      const rule = node.getMatch("RULE");
+      const test = rule && levelOf(rule)?.steps.find((step) => step.name === "test")?.args?.[0];
+      return fileRule(test, null, migrated.get(node.id()));
+    })
+    // Loaders added before the migrated one are for the same rule.
+    .filter((item, index, items) => {
+      const isSame = (other: FileRule): boolean =>
+        other.isMigrated && !!other.test && JSON.stringify(other.test) === JSON.stringify(item.test);
+      return item.isMigrated || !items.some(isSame);
+    });
+  return { uses: [...migrated.values()], rules };
 }
 
 // The whole chain a call belongs to.

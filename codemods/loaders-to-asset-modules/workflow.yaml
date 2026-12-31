@@ -25,6 +25,34 @@ nodes:
           exclude:
             - "**/node_modules/**"
           language: typescript
+      - name: Remove .default from the require() calls of the migrated files
+        js-ast-grep:
+          js_file: src/sources.ts
+          base_path: .
+          include:
+            - "**/*.cjs"
+            - "**/*.js"
+            - "**/*.jsx"
+            - "**/*.mjs"
+            - "**/*.cts"
+            - "**/*.mts"
+            - "**/*.ts"
+            - "**/*.tsx"
+          exclude:
+            - "**/node_modules/**"
+          language: typescript
+      - name: Update the code inside Vue, Svelte, and MDX files
+        js-ast-grep:
+          js_file: src/embedded.ts
+          base_path: .
+          include:
+            - "**/*.vue"
+            - "**/*.svelte"
+            - "**/*.md"
+            - "**/*.mdx"
+          exclude:
+            - "**/node_modules/**"
+          language: html
       - name: Remove the replaced loaders from package.json
         js-ast-grep:
           js_file: src/package-json.ts

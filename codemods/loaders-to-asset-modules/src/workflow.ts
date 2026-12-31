@@ -4,7 +4,6 @@ import {
   ConfigEditor,
   findPair,
   keyName,
-  lineIndent,
   namedChildren,
   pairsOf,
   staticString,
@@ -14,12 +13,13 @@ import { parse } from "codemod:ast-grep";
 
 import { type ConfigContext, assetModuleProperties } from "./asset-module";
 import { migrateChains } from "./chain";
+import { type FileRule, fileRuleOf } from "./file-rules";
 import { HTML_SAMPLES, buildsHtml, matchesFiles } from "./html";
-import { ASSET_LOADERS, type AssetLoader, type LoaderUse, loaderUseOf } from "./loaders";
+import { type AssetLoader, type LoaderUse, loaderUseOf, mentionedLoaders } from "./loaders";
 import { pageRegex, pagesOf } from "./pages";
 import { migrateRequests } from "./requests";
-import { withoutComments } from "./resolve";
-import { recordUsage } from "./usage-state";
+import { constantOf, indentOf, withoutComments } from "./resolve";
+import { recordRules, recordUsage } from "./usage-state";
 
 const CONDITIONS = [
   "test",
@@ -34,13 +34,6 @@ const CONDITIONS = [
 ];
 // Settings of the asset module itself, or nested rules with their own loaders.
 const CONFLICTING_KEYS = ["parser", "generator", "loaders", "query", "rules", "oneOf"];
-
-function mentionedLoaders(rootNode: SgNode<Js>): AssetLoader[] {
-  const texts = rootNode
-    .findAll({ rule: { kind: "string_fragment" } })
-    .map((fragment) => fragment.text());
-  return ASSET_LOADERS.filter((name) => texts.some((text) => text.includes(name)));
-}
 
 // A rule, and not a `use` entry, which has a `loader` as well.
 function isRule(node: SgNode<Js>): boolean {
@@ -100,13 +93,17 @@ function migrateRule(
   const use = target && loaderUseOf(target, context.rootNode);
   if (!use) return null;
   const remaining = entries.slice(1);
-  if (remaining.some((entry) => mentionedLoaders(entry).length)) return null;
+  const usesAssetLoader = (entry: SgNode<Js>): boolean => {
+    const constant = entry.is("identifier") ? constantOf(entry.text(), context.rootNode) : null;
+    return mentionedLoaders(constant ?? entry).length > 0;
+  };
+  if (remaining.some(usesAssetLoader)) return null;
   const excluded = hasPages ? pagesToExclude(rule, use.loader, pages) : [];
   // The remaining loaders could be there for the page.
   if (!excluded || (excluded.length && remaining.length)) return null;
 
-  const loaderString = target
-    .findAll({ rule: { kind: "string" } })
+  const loaderString = [target, ...use.declarators]
+    .flatMap((node) => node.findAll({ rule: { kind: "string" } }))
     .find((node) => node.text().includes(use.loader));
   const quote = loaderString?.text().startsWith("'") ? "'" : '"';
   const properties = assetModuleProperties(use, { ...context, quote })?.map(
@@ -128,9 +125,7 @@ function migrateRule(
   }
 
   const isMultiline = rule.text().includes("\n");
-  const separator = isMultiline
-    ? `,\n${lineIndent(editor.source, replaced.range().start.index)}`
-    : ", ";
+  const separator = isMultiline ? `,\n${indentOf(replaced, editor.source)}` : ", ";
   if (remaining.length) {
     const start = replaced.range().start.index;
     editor.addEdit({
@@ -163,8 +158,6 @@ function removeOptionsVariable(editor: ConfigEditor, declarator: SgNode<Js>): vo
 export default async function transform(root: SgRoot<Js>): Promise<string | null> {
   const rootNode = root.root();
   const mentioned = mentionedLoaders(rootNode);
-  if (!mentioned.length) return null;
-
   const editor = new ConfigEditor(rootNode);
   const filename = root.filename();
   const context = {
@@ -174,28 +167,32 @@ export default async function transform(root: SgRoot<Js>): Promise<string | null
   };
   const hasPages = buildsHtml(rootNode);
   const pages = hasPages ? pagesOf(rootNode) : [];
-  const uses = migrateChains(editor, context);
+  const { uses, rules } = migrateChains(editor, context);
   for (const node of rootNode.findAll({ rule: { kind: "object", has: { kind: "pair" } } })) {
     if (!pairsOf(node).some((pair) => ["use", "loader"].includes(keyName(pair) ?? ""))) continue;
     if (!isRule(node)) continue;
-    const use = migrateRule(editor, node, context, pages, hasPages);
+    const use = mentioned.length
+      ? migrateRule(editor, node, context, pages, hasPages)
+      : null;
     if (use) uses.push(use);
+    const rule: FileRule | null = fileRuleOf(node, use ?? undefined);
+    if (rule) rules.push(rule);
   }
-  const hasRequests = migrateRequests(editor);
+  recordRules(rules);
+  if (!mentioned.length) return null;
+  const requests = migrateRequests(editor, context.isTypeScript);
   editor.finalizeRemovals();
   for (const declarator of new Set(uses.flatMap((use) => use.declarators))) {
     removeOptionsVariable(editor, declarator);
   }
 
-  if (!uses.length && !hasRequests) {
+  if (!uses.length && !requests.length) {
     recordUsage(filename, { migrated: [], mentioned });
     return null;
   }
   const output = editor.commit();
   recordUsage(filename, {
-    migrated: [
-      ...new Set([...uses.map((use) => use.loader), ...(hasRequests ? ["raw-loader"] : [])]),
-    ],
+    migrated: [...new Set([...uses.map((use) => use.loader), ...requests])],
     mentioned: mentionedLoaders(parse<Js>("typescript", output).root()),
   });
   return output;

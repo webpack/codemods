@@ -2,6 +2,13 @@ import type Js from "@codemod.com/jssg-types/langs/javascript";
 import type { SgNode } from "@codemod.com/jssg-types/main";
 import { keyName, namedChildren, rangeOf } from "@webpack/codemod-utils";
 
+// The whitespace before the node's line. The positions of nodes count bytes, so
+// they can't index a string that has other than ASCII characters.
+export function indentOf(node: SgNode<Js>, source: string): string {
+  const line = source.split("\n")[node.range().start.line] ?? "";
+  return line.slice(0, line.length - line.trimStart().length);
+}
+
 export function withoutComments(nodes: SgNode<Js>[]): SgNode<Js>[] {
   return nodes.filter((node) => !node.is("comment"));
 }
@@ -29,11 +36,52 @@ function readsOptions(identifier: SgNode<Js>): boolean {
   return !!callee?.is("member_expression") && callee.field("property")?.text() === "options";
 }
 
-// The object a variable holds, when the file only uses it as loader options.
+// Uses that read the object as an entry of `use`, alone or in a list that can
+// have conditions.
+function readsEntry(identifier: SgNode<Js>): boolean {
+  let parent = identifier.parent();
+  while (
+    parent?.is("binary_expression") ||
+    parent?.is("ternary_expression") ||
+    parent?.is("parenthesized_expression")
+  ) {
+    parent = parent.parent();
+  }
+  if (parent?.is("spread_element")) return true;
+  if (parent?.is("array")) {
+    parent = parent.parent();
+    // `[…].filter(Boolean)`
+    if (parent?.is("member_expression")) parent = parent.parent()?.parent() ?? null;
+  }
+  return !!parent?.is("pair") && keyName(parent) === "use";
+}
+
 export function optionsConstantOf(
   identifier: SgNode<Js>,
   rootNode: SgNode<Js>,
-): { declarator: SgNode<Js>; value: SgNode<Js> } | null {
+): ObjectConstant | null {
+  return objectConstantOf(identifier, rootNode, readsOptions);
+}
+
+// The loader entry a variable holds.
+export function entryConstantOf(
+  identifier: SgNode<Js>,
+  rootNode: SgNode<Js>,
+): ObjectConstant | null {
+  return objectConstantOf(identifier, rootNode, readsEntry);
+}
+
+interface ObjectConstant {
+  declarator: SgNode<Js>;
+  value: SgNode<Js>;
+}
+
+// The object a variable holds, when every use of it in the file only reads it.
+function objectConstantOf(
+  identifier: SgNode<Js>,
+  rootNode: SgNode<Js>,
+  isRead: (use: SgNode<Js>) => boolean,
+): ObjectConstant | null {
   const declarator = constantOf(identifier.text(), rootNode);
   const value = declarator?.field("value");
   if (!declarator || !value?.is("object")) return null;
@@ -41,7 +89,7 @@ export function optionsConstantOf(
   const uses = rootNode
     .findAll({ rule: { any: [{ kind: "identifier" }, { kind: "shorthand_property_identifier" }] } })
     .filter((node) => node.text() === identifier.text() && rangeOf(node).start !== nameStart);
-  return uses.every(readsOptions) ? { declarator, value } : null;
+  return uses.every(isRead) ? { declarator, value } : null;
 }
 
 export function namedMembers(objectNode: SgNode<Js>): SgNode<Js>[] {

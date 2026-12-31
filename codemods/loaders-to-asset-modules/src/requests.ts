@@ -1,45 +1,43 @@
 import type Js from "@codemod.com/jssg-types/langs/javascript";
 import type { SgNode } from "@codemod.com/jssg-types/main";
-import { type ConfigEditor, namedChildren, rangeOf, staticString } from "@webpack/codemod-utils";
+import { type ConfigEditor, namedChildren, staticString } from "@webpack/codemod-utils";
 
-import { ASSET_LOADERS } from "./loaders";
+import { defaultAccessOf, defaultAccessesOf, identifiersNamed, removeDefault } from "./default-access";
+import { ASSET_LOADERS, type AssetLoader } from "./loaders";
 import { withoutComments } from "./resolve";
 
-const LOADER = "raw-loader";
-// webpack takes the module's type from the name before `!=!`. As it is always
-// the same, one `declare module` can cover every request in TypeScript.
-const SOURCE_PREFIX = "raw.webpack[asset/source]!=!!!";
+const TYPES: Record<AssetLoader, string> = {
+  "file-loader": "asset/resource",
+  "raw-loader": "asset/source",
+  "url-loader": "asset/inline",
+};
 
-// `!!raw-loader!./file.txt` as `raw.webpack[asset/source]!=!!!./file.txt`.
-function convertRequest(request: string): string | null {
+// `!!url-loader!./a.png` as `./a.png.webpack[asset/inline]!=!!!./a.png`. webpack
+// takes the type from the name before `!=!`, and the extension as well, which
+// decides the MIME type and the name of the file.
+//
+// Text needs no extension, so raw-loader always gets the same name: one
+// `declare module` can then cover every request in TypeScript.
+function convertRequest(
+  request: string,
+  isTypeScript: boolean,
+): { loader: AssetLoader; text: string } | null {
   if (request.includes("!=!")) return null;
   const start = ["!!", "-!", "!"].find((prefix) => request.startsWith(prefix)) ?? "";
-  const [loader, ...rest] = request.slice(start.length).split("!");
-  const [name, query = ""] = loader.split("?");
-  if (name !== LOADER || !rest.at(-1)) return null;
-  // The loader's only option, which no longer matters.
-  if (query && !query.includes("esModule")) return null;
+  const [first, ...rest] = request.slice(start.length).split("!");
+  const [name, query = ""] = first.split("?");
+  const loader = ASSET_LOADERS.find((item) => item === name);
+  const file = rest.at(-1)?.split("?")[0];
+  if (!loader || !file) return null;
+  if (isTypeScript && loader !== "raw-loader") return null;
+  // A request can't carry any other option of an asset module.
+  if (query && query !== "esModule=false" && query !== "esModule=true") return null;
   // Other asset loaders would leave their JavaScript in the content.
   if (ASSET_LOADERS.some((item) => rest.slice(0, -1).some((part) => part.includes(item)))) {
     return null;
   }
-  return SOURCE_PREFIX + rest.join("!");
-}
-
-function identifiersNamed(rootNode: SgNode<Js>, name: string): SgNode<Js>[] {
-  return rootNode
-    .findAll({ rule: { any: [{ kind: "identifier" }, { kind: "shorthand_property_identifier" }] } })
-    .filter((node) => node.text() === name);
-}
-
-// `name.default`, when the identifier is the object of one.
-function defaultAccessOf(node: SgNode<Js>): SgNode<Js> | null {
-  const member = node.parent();
-  const isAccess =
-    member?.is("member_expression") &&
-    member.field("object")?.id() === node.id() &&
-    member.field("property")?.text() === "default";
-  return isAccess ? member : null;
+  const label = loader === "raw-loader" ? "raw" : file;
+  return { loader, text: `${label}.webpack[${TYPES[loader]}]!=!!!${rest.join("!")}` };
 }
 
 // Whether the statement only takes the default export, which asset modules
@@ -60,29 +58,13 @@ function takesDefault(statement: SgNode<Js>, rootNode: SgNode<Js>): boolean {
   return specifiers.every((specifier) => specifier.field("name")?.text() === "default");
 }
 
-// The `.default` accesses to remove from a `require()`, whose result is now the
-// text itself. Null when the code also uses the module in another way.
-function defaultAccessesOf(call: SgNode<Js>, rootNode: SgNode<Js>): SgNode<Js>[] | null {
-  const own = defaultAccessOf(call);
-  if (own) return [own];
-  const declarator = call.parent();
-  if (!declarator?.is("variable_declarator")) return [];
-  const name = declarator.field("name");
-  // `const { default: text } = require(…)`
-  if (!name?.is("identifier")) return null;
-  const uses = identifiersNamed(rootNode, name.text()).filter((node) => node.id() !== name.id());
-  const accesses = uses.map(defaultAccessOf).filter((access) => access !== null);
-  return accesses.length && accesses.length < uses.length ? null : accesses;
-}
-
-// Loader requests in the application's own files. Returns whether it replaced
-// any.
-export function migrateRequests(editor: ConfigEditor): boolean {
+// Loader requests in the application's own files. Returns the loaders replaced.
+export function migrateRequests(editor: ConfigEditor, isTypeScript: boolean): AssetLoader[] {
   const { rootNode } = editor;
-  let isMigrated = false;
+  const migrated = new Set<AssetLoader>();
   for (const node of rootNode.findAll({ rule: { kind: "string" } })) {
     const request = staticString(node);
-    const converted = request && convertRequest(request);
+    const converted = request && convertRequest(request, isTypeScript);
     const parent = node.parent();
     if (!converted || !parent) continue;
     if (parent.is("import_statement") || parent.is("export_statement")) {
@@ -96,10 +78,7 @@ export function migrateRequests(editor: ConfigEditor): boolean {
       if (callee?.text() === "require") {
         const accesses = defaultAccessesOf(call, rootNode);
         if (!accesses) continue;
-        for (const access of accesses) {
-          const object = access.field("object");
-          if (object) editor.removeText({ start: rangeOf(object).end, end: rangeOf(access).end });
-        }
+        for (const access of accesses) removeDefault(editor, access);
       } else if (!callee?.is("import")) {
         continue;
       }
@@ -108,8 +87,8 @@ export function migrateRequests(editor: ConfigEditor): boolean {
       continue;
     }
     const quote = node.text()[0];
-    editor.replace(node, `${quote}${converted}${quote}`);
-    isMigrated = true;
+    editor.replace(node, `${quote}${converted.text}${quote}`);
+    migrated.add(converted.loader);
   }
-  return isMigrated;
+  return [...migrated];
 }
