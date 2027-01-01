@@ -19,9 +19,9 @@
   "author": "Sebastian Beltran <bjohansebas@gmail.com>",
   "license": "MIT",
   "dependencies": {
-    "@jssg/utils": "0.0.9"
+    "@jssg/utils": "0.1.0"
   },
   "devDependencies": {
-    "@codemod.com/jssg-types": "^1.6.2"
+    "@codemod.com/jssg-types": "^1.7.0"
   }
 }

@@ -22,6 +22,6 @@
     "@webpack/codemod-utils": "*"
   },
   "devDependencies": {
-    "@codemod.com/jssg-types": "^1.6.2"
+    "@codemod.com/jssg-types": "^1.7.0"
   }
 }
